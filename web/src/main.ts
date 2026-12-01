@@ -1,4 +1,3 @@
-import './style.css';
 import { CONFIG } from './config';
 import { SoundEngine } from './audio';
 import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
@@ -33,6 +32,8 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
 
 // o HTML nasce em português: traduz antes de qualquer coisa ler ou montar a tela
 translateDom();
+// só agora a tela aparece (o index.html esconde o #app até aqui): nada de HTML cru ou no idioma errado
+document.documentElement.classList.add('ready');
 
 const fmt = new Intl.NumberFormat(locale);
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
@@ -132,10 +133,15 @@ function toggleMute(): void {
   syncMuteButton();
 }
 
-// só com controle o navegador pode manter o áudio suspenso: qualquer clique/tecla posterior destrava
+// O navegador só deixa o áudio tocar depois de um gesto do jogador. Tentamos já na carga (toca na hora quando
+// o site já tem permissão, ex.: depois de recarregar) e, se o contexto nascer suspenso, o primeiro gesto destrava.
+// No toque quem vale como gesto é o FIM dele (pointerup/touchend/click), não o pointerdown: sem esses eventos a
+// música do menu só começava no segundo toque.
 const unlockAudio = (): void => audio.init();
-window.addEventListener('pointerdown', unlockAudio);
-window.addEventListener('keydown', unlockAudio);
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) {
+  window.addEventListener(type, unlockAudio, { passive: true });
+}
+audio.init();
 
 // ---------------------------------------------------------------------------
 // Ranking
