@@ -26,7 +26,7 @@ const outward = (side: number, v: number, angle: number): number => (side > 0 ? 
 export const trapaceiro: PodVariant = {
   id: 'trapaceiro',
   name: 'Trapaceiro',
-  description: 'Motores laranja abertos em X, grelhas pretas e ronco falhado.',
+  description: 'Motores laranja abertos em X, grelhas pretas e motor em batidas.',
   voice: 'trapaceiro',
   palette: { hull: 0xf5861c, accent: 0xe9dfc8, dark: 0x1c1a1b, trim: 0xc77bff, glass: 0x2a1a10 },
 

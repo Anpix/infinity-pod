@@ -18,20 +18,34 @@ npm run preview  # serve o build
 
 ## Controles
 
-| Ação | Teclado | Controle Xbox | Toque |
+Padrões (teclas e botões das ações de jogo podem ser trocados no menu, aba **Configurações**):
+
+| Ação | Teclado | Controle (Xbox / PlayStation) | Toque |
 | --- | --- | --- | --- |
-| Trocar de faixa | `←` `→` ou `A` `D` | D-pad, analógico esquerdo, `LB`/`RB` | deslizar para os lados / tocar na metade da tela |
-| Pular | `Espaço`, `W` ou `↑` | `A`, D-pad ↑ | deslizar para cima |
-| Descer rápido (no ar) | `↓` ou `S` | D-pad ↓ | deslizar para baixo |
-| Overdrive (barra ≥ 30%) | `Shift`, `E` ou `F` | `X`, `Y`, `RT`, `LT` | tocar na barra |
-| Pausar / continuar | `P` ou `Esc` | `Start` | botão de pausa |
-| Jogar / reiniciar | `Enter` / `Espaço` | `A` ou `Start` | botão |
-| Voltar ao menu | `Esc` (game over) | `B` | botão |
+| Trocar de faixa | `←` `→` ou `A` `D` | D-pad, analógico esquerdo, `LB`/`RB` (`L1`/`R1`) | deslizar para os lados (uma faixa por gesto) / tocar na metade da tela |
+| Pular | `Espaço`, `W` ou `↑` | `A` (`✕`) | deslizar para cima |
+| Descer rápido (no ar) | `↓` ou `S` | `B` (`○`), D-pad ↓ | deslizar para baixo |
+| Overdrive (barra ≥ 30%) | `Shift`, `E` ou `F` | `X`, `Y`, `RT`, `LT` (`□`, `△`, `R2`, `L2`) | botão redondo TURBO no canto direito (ou tocar na barra) |
+| Pausar / continuar | `P` ou `Esc` | `Start` (`Options`) | botão de pausa |
+| Jogar / reiniciar | `Enter` / `Espaço` | botão de pular ou de pausar | botão |
+| Voltar ao menu | `Esc` (game over) | `B` (`○`) | botão |
 | Menu: trocar a nave | `←` `→` | D-pad ← → | setas ‹ › |
 | Menu: trocar o cenário inicial | `↑` `↓` | D-pad ↑ ↓ | setas ‹ › |
+| Menu: trocar de aba | clique | `LB`/`RB` (`L1`/`R1`) | toque |
 | Som | `M` | — | botão de som |
 
-O controle usa a Gamepad API (mapeamento padrão) e vibra em batidas, near miss, turbo e pouso.
+O jogo tem português e inglês: o botão **Idioma / Language** fica na aba **Configurações** (a troca recarrega a
+página; sem escolha salva, vale o idioma do navegador).
+
+O volume do motor da nave e o da música têm controles separados no menu, aba **Configurações** (ficam salvos).
+Os efeitos (near miss, anéis, batida) não mudam com eles; o botão de som silencia tudo.
+
+O controle usa a Gamepad API e vibra em batidas, near miss, turbo e pouso. Xbox, PS5 (DualSense) e PS4
+(DualShock 4) usam o mapeamento padrão do navegador; o jogo só troca os nomes dos botões. O PS2 entra por
+adaptador USB, que não tem mapeamento padrão: o jogo traz a ordem de botões do adaptador mais comum e lê o
+direcional pelo "chapéu"; se o seu adaptador for diferente, remapeie os botões na aba Configurações (e, em
+"Tipo de controle", escolha o tipo na mão se a detecção automática errar). O pulo é só no botão: o analógico
+para cima não pula.
 Jogando só com o controle, o navegador pode manter o áudio mudo até o primeiro clique ou tecla.
 
 ## Mecânicas
@@ -66,10 +80,13 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/procgen.ts` | Helpers procedurais compartilhados (RNG com semente, deslocamento, pintura, merge) |
 | `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
 | `src/audio.ts` | `SoundEngine`: motor contínuo (um timbre por nave, `ENGINE_VOICES`) e efeitos sintetizados |
+| `src/music.ts` | `MusicPlayer`: trilha 16-bit procedural (menu lo-fi animado; corrida de ação em Ré frígio com vinheta de largada e risers; crossfade e "fita parando" na batida), sequenciador look-ahead no relógio de áudio; BPM e volume em `CONFIG.music` |
 | `src/pods/` | As naves: visual e timbre de cada uma (ver `src/pods/README.md`) |
 | `src/leaderboard.ts` | Ranking (API), bilhete da partida e sessão do piloto (nick + senha) |
 | `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
 | `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
+| `src/controls.ts` | Controles remapeáveis: teclas e botões de cada ação, tipos de controle (Xbox, PS5, PS4, PS2) |
+| `src/i18n.ts` | Idiomas (português e inglês): dicionário PT→EN, `t()` e tradução do HTML estático |
 | `src/main.ts` | Bootstrap e ligação com o HUD/telas em HTML |
 
 ## Ajustes rápidos

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, baseSpeedAt, clamp, laneToX, lerp } from './config';
 import { getGlowTexture, hdr, type Fx } from './particles';
+import { t, tc } from './i18n';
 import {
   BIOMES,
   BIOME_IDS,
@@ -586,7 +587,7 @@ export class World {
     this.groundB.material.emissiveMap = next.ground;
     this.groundB.visible = true;
     next.backdrop.visible = true;
-    this.notes.push(`SETOR: ${BIOMES[id].label.toUpperCase()}`);
+    this.notes.push(t('SETOR: {name}', { name: tc('bioma', BIOMES[id].label).toUpperCase() }));
   }
 
   private finishTransition(): void {
@@ -683,7 +684,7 @@ export class World {
       const target = Math.floor(f.elapsed / cfg.dayNightSeconds) % 2;
       if (target !== this.nightTarget) {
         this.nightTarget = target;
-        this.notes.push(target === 1 ? 'ANOITECEU' : 'AMANHECEU');
+        this.notes.push(t(target === 1 ? 'ANOITECEU' : 'AMANHECEU'));
       }
     }
 

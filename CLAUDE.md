@@ -30,6 +30,8 @@ Da raiz, `npm run dev` sobe a API (porta 8080) e o jogo (porta 5173) juntos, com
    com obstáculo baixo nas ondas de pulo; ondas de pulo nunca são consecutivas e têm folga de um pulo inteiro antes
    e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.
 7. Código de cores dos obstáculos: âmbar = pulável, rosa/rocha = desviar, ciano = seguro/benefício.
+8. Idiomas (português e inglês, `web/src/i18n.ts`): o texto em português é a chave. Todo texto novo visível
+   ao jogador passa por `t('...')` no código (o HTML estático é traduzido sozinho) e ganha a tradução em `EN`.
 
 ## Biomas
 

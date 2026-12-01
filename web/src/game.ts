@@ -8,6 +8,8 @@ import { ParticleSystem, type Fx } from './particles';
 import { Podracer } from './podracer';
 import type { PodVariant } from './pods';
 import type { BiomeId } from './biomes';
+import { controls } from './controls';
+import { t } from './i18n';
 import { World, platformHeightAt, type Obstacle } from './world';
 import { GamepadInput } from './gamepad';
 import type { SoundEngine } from './audio';
@@ -54,6 +56,8 @@ export interface GameCallbacks {
   onMenuShip(dir: number): void;
   /** Controle pediu para trocar o cenário inicial no menu (-1/+1). */
   onMenuBiome(dir: number): void;
+  /** Controle pediu para trocar de aba no menu (-1/+1). */
+  onMenuTab(dir: number): void;
   /** Controle conectado/desconectado. */
   onGamepad(connected: boolean, name: string): void;
 }
@@ -140,6 +144,9 @@ export class Game {
   private pointerTime = 0;
   private pointerMoved = false;
   private pointerVertical = false;
+  private pointerLane = false;
+  /** Tela de remapear aberta: teclado e controle não viram ação no jogo. */
+  private inputLocked = false;
 
   private readonly pad: GamepadInput;
 
@@ -237,6 +244,7 @@ export class Game {
 
     this.audio.setSuspended(false);
     this.audio.launch();
+    this.audio.setMusic('run');
     this.setState('PLAYING');
   }
 
@@ -269,6 +277,17 @@ export class Game {
     this.pod.setVariant(variant);
   }
 
+  /** Trava as ações de teclado e controle enquanto a tela de configurações espera uma tecla/botão. */
+  setInputLocked(locked: boolean): void {
+    this.inputLocked = locked;
+  }
+
+  /** O próximo botão apertado no controle vai para `fn` (remapear); `null` cancela. */
+  captureGamepadButton(fn: ((button: number) => void) | null): void {
+    if (fn) this.pad.captureNext(fn);
+    else this.pad.cancelCapture();
+  }
+
   /** Cenário em que a corrida começa; no menu ele já aparece ao fundo como prévia. */
   setStartBiome(id: BiomeId): void {
     this.world.setStartBiome(id);
@@ -288,6 +307,7 @@ export class Game {
     this.timeScale = 1;
     this.speed = Math.max(this.speed, 10);
     this.audio.setSuspended(false);
+    this.audio.setMusic('menu');
     this.setState('MENU');
   }
 
@@ -420,6 +440,7 @@ export class Game {
     const target = e.target as HTMLElement | null;
     const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
     const code = e.code;
+    if (this.inputLocked) return;
 
     if (this.state === 'GAMEOVER') {
       if (typing) return;
@@ -433,7 +454,7 @@ export class Game {
     }
 
     if (this.state === 'PAUSED') {
-      if (code === 'KeyP' || code === 'Escape' || code === 'Space' || code === 'Enter') {
+      if (controls.keyAction(code) === 'pause' || code === 'Escape' || code === 'Space' || code === 'Enter') {
         e.preventDefault();
         this.resume();
       }
@@ -442,39 +463,30 @@ export class Game {
 
     if (this.state !== 'PLAYING' || typing) return;
 
-    switch (code) {
-      case 'ArrowLeft':
-      case 'KeyA':
-        e.preventDefault();
-        if (!e.repeat) this.moveLane(-1);
+    // as teclas de cada ação vêm de `controls` (remapeáveis); Esc sempre pausa
+    const action = code === 'Escape' ? 'pause' : controls.keyAction(code);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'pause') {
+      this.pause();
+      return;
+    }
+    if (e.repeat) return;
+    switch (action) {
+      case 'left':
+        this.moveLane(-1);
         break;
-      case 'ArrowRight':
-      case 'KeyD':
-        e.preventDefault();
-        if (!e.repeat) this.moveLane(1);
+      case 'right':
+        this.moveLane(1);
         break;
-      case 'Space':
-      case 'KeyW':
-      case 'ArrowUp':
-        e.preventDefault();
-        if (!e.repeat) this.jump();
+      case 'jump':
+        this.jump();
         break;
-      case 'ArrowDown':
-      case 'KeyS':
-        e.preventDefault();
-        if (!e.repeat) this.dive();
+      case 'dive':
+        this.dive();
         break;
-      case 'ShiftLeft':
-      case 'ShiftRight':
-      case 'KeyE':
-      case 'KeyF':
-        e.preventDefault();
-        if (!e.repeat) this.tryOverdrive();
-        break;
-      case 'KeyP':
-      case 'Escape':
-        e.preventDefault();
-        this.pause();
+      case 'overdrive':
+        this.tryOverdrive();
         break;
       default:
         break;
@@ -497,6 +509,7 @@ export class Game {
     this.pointerTime = performance.now();
     this.pointerMoved = false;
     this.pointerVertical = false;
+    this.pointerLane = false;
     this.audio.init();
   };
 
@@ -506,10 +519,9 @@ export class Game {
     const dy = e.clientY - this.pointerY;
     const threshold = 26;
     if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
-      this.moveLane(Math.sign(dx));
-      // permite encadear várias faixas no mesmo gesto
-      this.pointerX = e.clientX;
-      this.pointerY = e.clientY;
+      // um deslize = no máximo uma faixa: para trocar de novo é preciso soltar o dedo
+      if (!this.pointerLane) this.moveLane(Math.sign(dx));
+      this.pointerLane = true;
       this.pointerMoved = true;
     } else if (Math.abs(dy) > threshold * 1.3 && Math.abs(dy) > Math.abs(dx) && !this.pointerVertical) {
       // para cima = pulo, para baixo = descida rápida (uma vez por gesto)
@@ -549,12 +561,13 @@ export class Game {
 
   private pollGamepad(realDt: number): void {
     const a = this.pad.poll(realDt);
+    if (this.inputLocked) return;
     switch (this.state) {
       case 'MENU':
         if (a.confirm) this.cb.onMenuStart();
+        else if (a.shoulder !== 0) this.cb.onMenuTab(a.shoulder);
         else if (a.lane !== 0) this.cb.onMenuShip(a.lane);
-        else if (a.jump) this.cb.onMenuBiome(-1);
-        else if (a.dive) this.cb.onMenuBiome(1);
+        else if (a.vertical !== 0) this.cb.onMenuBiome(a.vertical);
         break;
       case 'PLAYING':
         if (a.lane !== 0) this.moveLane(a.lane);
@@ -865,7 +878,7 @@ export class Game {
     this.audio.nearMiss(this.multiplier);
     this.pad.rumble(0.1, 0.4, 70);
     if (this.multiplier > before) this.cb.onPopup(`COMBO x${this.multiplier}`, 'combo', 0);
-    this.cb.onPopup(`POR CIMA +${Math.round(bonus)}!`, 'near', 0);
+    this.cb.onPopup(t('POR CIMA +{n}!', { n: Math.round(bonus) }), 'near', 0);
   }
 
   // -------------------------------------------------------------------------
@@ -1058,7 +1071,7 @@ export class Game {
     this.audio.shieldBreak();
     this.trauma = Math.max(this.trauma, CONFIG.fx.shakeShield);
     this.cb.onFlash('shield');
-    this.cb.onPopup('ESCUDO ABSORVEU!', 'shield', 0);
+    this.cb.onPopup(t('ESCUDO ABSORVEU!'), 'shield', 0);
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2;
       const b = Math.random() * Math.PI;
@@ -1107,7 +1120,7 @@ export class Game {
         this.shield = true;
         this.pod.setShield(true);
         this.audio.shieldUp();
-        this.cb.onPopup('ESCUDO ATIVO', 'shield', 0);
+        this.cb.onPopup(t('ESCUDO ATIVO'), 'shield', 0);
       }
     }
   }
@@ -1121,6 +1134,7 @@ export class Game {
     this.pod.explode(this.speed);
     this.pad.rumble(1, 1, 550);
     this.audio.crash();
+    this.audio.setMusic('crash');
     this.cb.onFlash('crash');
     this.emitHud();
   }
@@ -1139,6 +1153,7 @@ export class Game {
       smashes: this.smashes,
       bestMultiplier: this.bestMultiplier,
     };
+    this.audio.setMusic('gameover');
     this.setState('GAMEOVER');
     this.cb.onGameOver(result);
   }

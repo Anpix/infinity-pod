@@ -1,4 +1,5 @@
 import { CONFIG } from './config';
+import { t } from './i18n';
 
 /**
  * Ranking online via API (`/api/scores`). Sem API não há ranking: nada é
@@ -103,7 +104,7 @@ function safeRemove(key: string): void {
 
 export function sanitizeName(raw: string): string {
   const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, CONFIG.leaderboard.maxNameLength);
-  return cleaned.length > 0 ? cleaned.toUpperCase() : 'PILOTO';
+  return cleaned.length > 0 ? cleaned.toUpperCase() : t('PILOTO');
 }
 
 function isEntry(v: unknown): v is ScoreEntry {
@@ -329,5 +330,15 @@ export const leaderboard = {
   },
   setBiome(id: string): void {
     safeSet(CONFIG.storage.biome, id);
+  },
+
+  /** Volume (0..100) do motor da nave ou da música; 100 se nunca foi ajustado. */
+  getVolume(kind: 'ship' | 'music'): number {
+    const raw = safeGet(kind === 'ship' ? CONFIG.storage.volumeShip : CONFIG.storage.volumeMusic);
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 100;
+  },
+  setVolume(kind: 'ship' | 'music', value: number): void {
+    safeSet(kind === 'ship' ? CONFIG.storage.volumeShip : CONFIG.storage.volumeMusic, String(value));
   },
 };
