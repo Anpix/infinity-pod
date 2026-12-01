@@ -4,6 +4,7 @@ import { SoundEngine } from './audio';
 import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
 import { leaderboard, sanitizeName, type ScoreEntry } from './leaderboard';
 import { POD_VARIANTS } from './pods';
+import { BIOMES, BIOME_IDS } from './biomes';
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -59,6 +60,10 @@ const shipDots = el('ship-dots');
 const menuCard = menu.querySelector<HTMLElement>('.menu-card')!;
 const shipPrev = el<HTMLButtonElement>('ship-prev');
 const shipNext = el<HTMLButtonElement>('ship-next');
+const biomeName = el('biome-name');
+const biomeDots = el('biome-dots');
+const biomePrev = el<HTMLButtonElement>('biome-prev');
+const biomeNext = el<HTMLButtonElement>('biome-next');
 const toast = el('toast');
 
 // ---------------------------------------------------------------------------
@@ -292,6 +297,7 @@ function boot(): void {
   let game: Game;
   let startRun: () => void = () => undefined;
   let cycleShip: (dir: number) => void = () => undefined;
+  let cycleBiome: (dir: number) => void = () => undefined;
   try {
     game = new Game(canvas, audio, {
       onStateChange,
@@ -301,6 +307,7 @@ function boot(): void {
       onGameOver: (result) => void onGameOver(result),
       onMenuStart: () => startRun(),
       onMenuShip: (dir) => cycleShip(dir),
+      onMenuBiome: (dir) => cycleBiome(dir),
       onGamepad,
     });
   } catch (err) {
@@ -327,6 +334,7 @@ function boot(): void {
   const showShip = (): void => {
     const v = POD_VARIANTS[shipIndex];
     game.setShip(v);
+    audio.setEngineVoice(v.voice);
     shipName.textContent = v.name;
     shipDesc.textContent = v.description;
     dots.forEach((d, i) => d.classList.toggle('on', i === shipIndex));
@@ -341,6 +349,35 @@ function boot(): void {
   showShip();
   shipPrev.addEventListener('click', () => cycleShip(-1));
   shipNext.addEventListener('click', () => cycleShip(1));
+
+  // --- cenário inicial: o menu já mostra o bioma escolhido ao fundo ---
+  let biomeIndex = Math.max(0, BIOME_IDS.findIndex((id) => id === leaderboard.getBiome()));
+  const biomeDotList = BIOME_IDS.map((id, i) => {
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'ship-dot';
+    dot.title = BIOMES[id].label;
+    dot.setAttribute('aria-label', `Cenário ${BIOMES[id].label}`);
+    dot.addEventListener('click', () => cycleBiome(i - biomeIndex));
+    biomeDots.appendChild(dot);
+    return dot;
+  });
+  const showBiome = (): void => {
+    const id = BIOME_IDS[biomeIndex];
+    game.setStartBiome(id);
+    biomeName.textContent = BIOMES[id].label;
+    biomeDotList.forEach((d, i) => d.classList.toggle('on', i === biomeIndex));
+  };
+  cycleBiome = (dir: number): void => {
+    if (game.currentState !== 'MENU' || dir === 0) return;
+    biomeIndex = (biomeIndex + dir + BIOME_IDS.length) % BIOME_IDS.length;
+    leaderboard.setBiome(BIOME_IDS[biomeIndex]);
+    audio.uiClick();
+    showBiome();
+  };
+  showBiome();
+  biomePrev.addEventListener('click', () => cycleBiome(-1));
+  biomeNext.addEventListener('click', () => cycleBiome(1));
 
   // enquadra a nave do menu na maior área livre da tela (ao lado do card ou acima dele)
   const frameMenu = (): void => {
@@ -410,6 +447,12 @@ function boot(): void {
     if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !typing && game.currentState === 'MENU') {
       e.preventDefault();
       cycleShip(e.code === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
+    // ↑ ↓ no menu trocam o cenário inicial
+    if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && !typing && game.currentState === 'MENU') {
+      e.preventDefault();
+      cycleBiome(e.code === 'ArrowUp' ? -1 : 1);
       return;
     }
     // Enter no menu inicia a corrida mesmo sem foco no formulário

@@ -24,6 +24,7 @@ export const classic: PodVariant = {
   id: 'classic',
   name: 'Infinity',
   description: 'A original: turbinas cilíndricas prata com faixa laranja e cockpit em gota.',
+  voice: 'classic',
   palette: { hull: 0xa8abb3, accent: 0xe0661a, dark: 0x1d1e24 },
 
   buildEngine(side, kit) {

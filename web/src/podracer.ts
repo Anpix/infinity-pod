@@ -550,8 +550,9 @@ export class Podracer {
     this.matEngineGlow.color.copy(this.matFlameOuter.color).multiplyScalar(0.16 + f.overdrive * 0.3);
 
     for (const e of this.engines) {
-      e.group.position.y = Math.sin(t * 4.4 + e.phase) * 0.05 + Math.sin(t * 11 + e.phase * 2) * 0.012;
-      e.group.rotation.z = Math.sin(t * 3.2 + e.phase) * 0.035 - this.roll * 0.12;
+      // o par sobe e desce junto e inclina espelhado; só um tremor mínimo é independente
+      e.group.position.y = Math.sin(t * 4.4) * 0.045 + Math.sin(t * 11 + e.phase * 2) * 0.008;
+      e.group.rotation.z = e.side * Math.sin(t * 3.2) * 0.03 - this.roll * 0.12;
       const spin = dt * (24 + f.speedNorm * 30 + f.overdrive * 40) * e.side;
       for (const fan of e.fans) fan.rotation.z -= spin;
       const flare = -(0.1 + f.overdrive * 0.55 + Math.abs(this.roll) * 0.25);

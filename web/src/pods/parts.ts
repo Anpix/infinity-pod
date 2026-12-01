@@ -52,6 +52,68 @@ export function box(w: number, h: number, d: number, mat: THREE.Material): THREE
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
 }
 
+/** Tubo (ou tronco de cone) entre dois pontos quaisquer. */
+export function tubeBetween(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  rA: number,
+  rB: number,
+  mat: THREE.Material,
+  seg = 12,
+): THREE.Mesh {
+  const dir = b.clone().sub(a);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, dir.length(), seg), mat);
+  m.position.copy(a).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return m;
+}
+
+/**
+ * Chapa trapezoidal: borda interna em x = 0, largura `wFront` na frente (-Z) e `wBack` atrás (+Z).
+ * Use dentro de um pivô girado em Z para chapas radiais (asas, carenagens).
+ */
+export function wedgePlate(wFront: number, wBack: number, thick: number, len: number, mat: THREE.Material): THREE.Mesh {
+  const geo = new THREE.BoxGeometry(1, thick, len);
+  geo.translate(0.5, 0, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setX(i, pos.getX(i) * (pos.getZ(i) < 0 ? wFront : wBack));
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, mat);
+}
+
+/**
+ * Painel hexagonal em pé (plano YZ, pontas para frente e para trás), com moldura e raios nas duas faces.
+ * `tall` estica a altura. A origem é o centro do painel.
+ */
+export function hexPanel(radius: number, tall: number, panelMat: THREE.Material, frameMat: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  const plate = new THREE.CylinderGeometry(radius, radius, 0.04, 6);
+  plate.rotateZ(Math.PI / 2);
+  plate.scale(1, tall, 1);
+  g.add(new THREE.Mesh(plate, panelMat));
+  const corners: [number, number][] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    corners.push([Math.sin(a) * radius * tall, Math.cos(a) * radius]);
+  }
+  const bar = (y1: number, z1: number, y2: number, z2: number, w: number): void => {
+    const len = Math.hypot(y2 - y1, z2 - z1);
+    const m = box(0.085, w, len, frameMat);
+    m.position.set(0, (y1 + y2) / 2, (z1 + z2) / 2);
+    m.rotation.x = -Math.atan2(y2 - y1, z2 - z1);
+    g.add(m);
+  };
+  corners.forEach(([y, z], i) => {
+    const [ny, nz] = corners[(i + 1) % 6];
+    bar(y, z, ny, nz, 0.07);
+    bar(0, 0, y, z, 0.05);
+  });
+  const hub = new THREE.CylinderGeometry(radius * 0.24, radius * 0.24, 0.11, 6);
+  hub.rotateZ(Math.PI / 2);
+  g.add(new THREE.Mesh(hub, frameMat));
+  return g;
+}
+
 /** Disco escuro da entrada de ar (olhando para a frente). */
 export function intakeDisc(r: number, z: number, kit: PodKit, seg = 18): THREE.Mesh {
   const geo = new THREE.CircleGeometry(r, seg);

@@ -27,6 +27,8 @@ npm run preview  # serve o build
 | Pausar / continuar | `P` ou `Esc` | `Start` | botão de pausa |
 | Jogar / reiniciar | `Enter` / `Espaço` | `A` ou `Start` | botão |
 | Voltar ao menu | `Esc` (game over) | `B` | botão |
+| Menu: trocar a nave | `←` `→` | D-pad ← → | setas ‹ › |
+| Menu: trocar o cenário inicial | `↑` `↓` | D-pad ↑ ↓ | setas ‹ › |
 | Som | `M` | — | botão de som |
 
 O controle usa a Gamepad API (mapeamento padrão) e vibra em batidas, near miss, turbo e pouso.
@@ -40,8 +42,9 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
   só pulando de lado. Em cima há anéis e nenhum obstáculo; bater na lateral é colisão.
 - **Dificuldade**: a velocidade não tem teto prático (rampa infinita depois de 60 s), as ondas ficam mais
   próximas, com menos faixas livres, ondas que obrigam a pular e plataformas dividindo a pista.
-- **Cenários**: a corrida começa sempre no cânion e troca de bioma a cada 30 s (deserto de lama rachada,
-  floresta de sequoias, Lua, lava, interior de nave, neve; o cânion pode voltar). A troca é espacial: o novo
+- **Cenários**: a corrida começa no cenário escolhido no menu (padrão: cânion; o menu já mostra ele ao fundo)
+  e troca de bioma a cada 30 s (cânion, deserto de lama rachada, floresta de sequoias, Lua, lava, interior de
+  nave, neve; o inicial pode voltar). A troca é espacial: o novo
   cenário nasce no fundo, dentro da neblina, e a fronteira vem até o pod. A cada 90 s alterna dia e noite,
   com céu, neblina e luzes próprios por bioma.
 - **Near miss ("tirando fina")**: passar na faixa vizinha de um obstáculo dá bônus, carrega o turbo e
@@ -62,7 +65,8 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/biomes.ts` | Biomas: paletas de dia/noite, textura do chão, cenário lateral e pano de fundo de cada um |
 | `src/procgen.ts` | Helpers procedurais compartilhados (RNG com semente, deslocamento, pintura, merge) |
 | `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
-| `src/audio.ts` | `SoundEngine`: motor contínuo e efeitos sintetizados |
+| `src/audio.ts` | `SoundEngine`: motor contínuo (um timbre por nave, `ENGINE_VOICES`) e efeitos sintetizados |
+| `src/pods/` | As naves: visual e timbre de cada uma (ver `src/pods/README.md`) |
 | `src/leaderboard.ts` | Ranking local com scores iniciais fictícios |
 | `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
 | `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |

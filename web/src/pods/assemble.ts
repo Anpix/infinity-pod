@@ -92,7 +92,7 @@ export function assemblePod(variant: PodVariant): AssembledPod {
       const flameLen = 1.45 * (1 + turbo * 1.5);
       engines.forEach((e, i) => {
         const side = i === 0 ? -1 : 1;
-        e.group.position.y = Math.sin(t * 4.4 + side * 1.7) * 0.05;
+        e.group.position.y = Math.sin(t * 4.4) * 0.045;
         for (const fan of e.fans) fan.rotation.z -= dt * (40 + turbo * 40) * side;
         const flare = -(0.1 + turbo * 0.55);
         for (const fin of e.fins) fin.rotation.x = lerp(fin.rotation.x, flare, Math.min(1, dt * 8));

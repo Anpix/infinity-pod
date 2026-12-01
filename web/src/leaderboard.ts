@@ -205,4 +205,12 @@ export const leaderboard = {
   setShip(id: string): void {
     safeSet(CONFIG.storage.ship, id);
   },
+
+  /** Id do cenário inicial escolhido no menu. */
+  getBiome(): string | null {
+    return safeGet(CONFIG.storage.biome);
+  },
+  setBiome(id: string): void {
+    safeSet(CONFIG.storage.biome, id);
+  },
 };

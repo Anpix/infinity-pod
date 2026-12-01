@@ -64,11 +64,11 @@ function show(): void {
     p.dispose();
   }
   const list = showAll ? POD_VARIANTS : [POD_VARIANTS[current]];
-  const cols = 4;
+  const cols = 3;
   pods = list.map((v, i) => {
     const p = assemblePod(v);
     if (showAll) {
-      p.root.position.set(((i % cols) - (cols - 1) / 2) * 4.2, 0, Math.floor(i / cols) * 9 - 4.5);
+      p.root.position.set(((i % cols) - (cols - 1) / 2) * 5, 0, (Math.floor(i / cols) - 1) * 9);
     }
     p.root.position.y = CONFIG.pod.hoverHeight;
     scene.add(p.root);
@@ -80,7 +80,7 @@ function show(): void {
   desc.textContent = showAll ? 'Mesmo layout e mesma hitbox — só o visual muda.' : v.description;
   if (showAll) {
     controls.target.set(0, CONFIG.pod.hoverHeight, 0);
-    camera.position.set(12, 13, 17);
+    camera.position.set(14, 17, 22);
   } else {
     controls.target.set(0, CONFIG.pod.hoverHeight, 0.3);
     camera.position.set(6.5, 4, 8);
@@ -155,5 +155,16 @@ renderer.setAnimationLoop(() => {
   },
   setTurbo(on: boolean) {
     turboHeld = on;
+  },
+  /** Câmera fixa para conferir simetria: azimute (0 = de trás, 180 = de frente), elevação e distância. */
+  view(azimuth = 0, elevation = 15, distance = 10) {
+    controls.autoRotate = false;
+    const az = (azimuth * Math.PI) / 180;
+    const el = (elevation * Math.PI) / 180;
+    camera.position.set(
+      controls.target.x + Math.sin(az) * Math.cos(el) * distance,
+      controls.target.y + Math.sin(el) * distance,
+      controls.target.z + Math.cos(az) * Math.cos(el) * distance,
+    );
   },
 };

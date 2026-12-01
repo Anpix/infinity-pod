@@ -24,6 +24,7 @@ export const cometa: PodVariant = {
   id: 'cometa',
   name: 'Cometa',
   description: 'Fuselagem roxa com lâminas dorsais magenta e cockpit achatado em arraia.',
+  voice: 'cometa',
   palette: { hull: 0x6a47a6, accent: 0xd94fb0, dark: 0x1c1626, trim: 0xc58bff, glass: 0x2a1240 },
 
   buildEngine(side, kit) {
@@ -65,7 +66,7 @@ export const cometa: PodVariant = {
     group.add(keel);
 
     const fins = addFins(group, {
-      count: 2,
+      count: 1,
       radius: 0.4,
       z: 0.45,
       width: 0.36,

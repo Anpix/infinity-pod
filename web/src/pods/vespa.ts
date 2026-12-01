@@ -22,6 +22,7 @@ export const vespa: PodVariant = {
   id: 'vespa',
   name: 'Vespa',
   description: 'Ovos listrados amarelo e preto com spinner gigante e cockpit de ferrão.',
+  voice: 'vespa',
   palette: { hull: 0xe2b51f, accent: 0x1f1d1a, dark: 0x2b2620, trim: 0xfff07a },
 
   buildEngine(side, kit) {
@@ -52,16 +53,21 @@ export const vespa: PodVariant = {
     group.add(new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 8, 20), kit.dark).translateZ(-HALF + 0.2));
 
     // asinhas translúcidas em cima (aletas)
-    const fins = addFins(group, {
-      count: 2,
-      radius: 0.4,
-      z: -0.2,
-      width: 0.5,
-      length: 0.9,
-      thick: 0.02,
-      start: Math.PI / 2 - 0.5,
-      mats: [kit.accent],
-    });
+    const fins: THREE.Mesh[] = [];
+    for (const lean of [-0.5, 0.5]) {
+      fins.push(
+        ...addFins(group, {
+          count: 1,
+          radius: 0.4,
+          z: -0.2,
+          width: 0.5,
+          length: 0.9,
+          thick: 0.02,
+          start: Math.PI / 2 + lean,
+          mats: [kit.accent],
+        }),
+      );
+    }
     for (const f of addFins(group, {
       count: 1,
       radius: 0.38,

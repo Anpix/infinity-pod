@@ -25,6 +25,7 @@ export const quarteto: PodVariant = {
   id: 'quarteto',
   name: 'Quarteto',
   description: 'Pares de turbinas empilhadas, armação exposta e coletor traseiro único.',
+  voice: 'quarteto',
   palette: { hull: 0x8f8b82, accent: 0xd9822b, dark: 0x1f1d1c },
 
   buildEngine(side, kit) {

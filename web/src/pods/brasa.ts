@@ -21,6 +21,7 @@ export const brasa: PodVariant = {
   id: 'brasa',
   name: 'Brasa',
   description: 'Casco sextavado vermelho-escuro com mandíbulas laterais laranja e cockpit em cunha.',
+  voice: 'brasa',
   palette: { hull: 0x7a2418, accent: 0xe3661c, dark: 0x1a1412, trim: 0xffa23a },
 
   buildEngine(side, kit) {
@@ -92,8 +93,9 @@ export const brasa: PodVariant = {
   buildCockpit(kit) {
     const g = new THREE.Group();
     // cunha: casco sextavado achatado
+    // o giro vai na geometria: girar a malha depois de achatar deixava o sextavado torto
     const hull = zTube(0.32, 0.58, 2.1, kit.hull, 0.05, 6);
-    hull.rotation.z = Math.PI / 6;
+    hull.geometry.rotateZ(Math.PI / 6);
     hull.scale.set(1.25, 0.6, 1);
     g.add(hull);
     const deck = box(0.7, 0.06, 1.6, kit.accent);
@@ -103,12 +105,14 @@ export const brasa: PodVariant = {
     belly.position.set(0, -0.26, 0.1);
     g.add(belly);
     const nose = zCone(0.3, 0.95, kit.accent, -1.4, true, 4);
-    nose.rotation.z = Math.PI / 4;
+    nose.geometry.rotateZ(Math.PI / 4);
     nose.scale.set(1.3, 0.55, 1);
     g.add(nose);
     // para-brisa facetado
-    const glass = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.8, 4, 1), kit.glass);
-    glass.rotation.set(-Math.PI / 2 + 0.25, 0, Math.PI / 4);
+    const glassGeo = new THREE.ConeGeometry(0.34, 0.8, 4, 1);
+    glassGeo.rotateY(Math.PI / 4);
+    const glass = new THREE.Mesh(glassGeo, kit.glass);
+    glass.rotation.x = -Math.PI / 2 + 0.25;
     glass.scale.set(1, 1, 0.55);
     glass.position.set(0, 0.32, -0.2);
     g.add(glass);

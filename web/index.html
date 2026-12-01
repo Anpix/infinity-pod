@@ -44,21 +44,23 @@
           </div>
         </div>
 
-        <div class="hud-panel hud-speed">
-          <div id="hud-kmh" class="hud-value">0</div>
-          <div class="hud-label">KM/H</div>
-        </div>
+        <div class="hud-bottom">
+          <div class="hud-panel hud-speed">
+            <div id="hud-kmh" class="hud-value">0</div>
+            <div class="hud-label">KM/H</div>
+          </div>
 
-        <button id="hud-overdrive" class="hud-panel hud-overdrive" type="button" tabindex="-1">
-          <div class="od-head">
-            <span class="hud-label">Overdrive</span>
-            <span id="hud-od-hint" class="od-hint">Carregando</span>
-          </div>
-          <div class="od-track">
-            <span id="hud-od-bar" class="od-fill"></span>
-            <span class="od-mark"></span>
-          </div>
-        </button>
+          <button id="hud-overdrive" class="hud-panel hud-overdrive" type="button" tabindex="-1">
+            <div class="od-head">
+              <span class="hud-label">Overdrive</span>
+              <span id="hud-od-hint" class="od-hint">Carregando</span>
+            </div>
+            <div class="od-track">
+              <span id="hud-od-bar" class="od-fill"></span>
+              <span class="od-mark"></span>
+            </div>
+          </button>
+        </div>
 
         <div id="hud-shield" class="hud-panel hud-shield" title="Escudo defletor">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6l-8-3z" /></svg>
@@ -96,7 +98,21 @@
                 </div>
                 <button id="ship-next" class="ship-arrow" type="button" aria-label="Próxima nave" title="Próxima nave (→)">&rsaquo;</button>
               </div>
-              <p class="ship-note">Só muda o visual — todas têm a mesma performance.</p>
+              <p class="ship-note">Muda o visual e o som do motor — todas têm a mesma performance.</p>
+            </div>
+
+            <div class="ship-picker biome-picker" role="group" aria-labelledby="biome-label">
+              <div class="ship-head">
+                <span id="biome-label" class="field-label">Cenário inicial</span>
+                <span id="biome-dots" class="ship-dots"></span>
+              </div>
+              <div class="ship-row">
+                <button id="biome-prev" class="ship-arrow" type="button" aria-label="Cenário anterior" title="Cenário anterior (↑)">&lsaquo;</button>
+                <div class="ship-info" aria-live="polite">
+                  <b id="biome-name"></b>
+                </div>
+                <button id="biome-next" class="ship-arrow" type="button" aria-label="Próximo cenário" title="Próximo cenário (↓)">&rsaquo;</button>
+              </div>
             </div>
 
             <button id="btn-play" class="btn primary" type="submit">Jogar <kbd data-key="Enter" data-pad="A">Enter</kbd></button>
@@ -117,7 +133,7 @@
               <li><span class="keys"><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pausar</span></li>
               <li class="pad-row"><span class="keys touch">Controle</span><span>D-pad/analógico · <b>A</b> pula · <b>X</b>/<b>RT</b> turbo · <b>Start</b> pausa</span></li>
               <li><span class="keys touch">Toque</span><span>Deslize ← → ↑ ↓</span></li>
-              <li><span class="keys touch">No menu</span><span><kbd>←</kbd><kbd>→</kbd> ou D-pad trocam a nave</span></li>
+              <li><span class="keys touch">No menu</span><span><kbd>←</kbd><kbd>→</kbd> trocam a nave · <kbd>↑</kbd><kbd>↓</kbd> o cenário</span></li>
             </ul>
             <p class="hint"><b class="amber">Âmbar</b>: pule. <b class="pink">Rosa</b> e rocha: desvie. Rampas <b class="cyan">ciano</b> levam às plataformas. Passe colado para <b>NEAR MISS</b>.</p>
           </details>
