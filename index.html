@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1a0b08" />
+    <meta name="description" content="Infinity Pod — corrida infinita de podracer em um cânion desértico. 100% procedural." />
+    <title>Infinity Pod</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a0b08'/%3E%3Ccircle cx='20' cy='26' r='9' fill='%23ffb347'/%3E%3Ccircle cx='44' cy='26' r='9' fill='%23ffb347'/%3E%3Cpath d='M20 34 32 54 44 34' stroke='%233df2ff' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="Infinity Pod"></canvas>
+
+      <!-- efeitos de tela -->
+      <div id="fx-speedlines" aria-hidden="true"></div>
+      <div id="fx-vignette" aria-hidden="true"></div>
+      <div id="fx-flash" aria-hidden="true"></div>
+
+      <!-- botões sempre visíveis -->
+      <div id="sys-buttons">
+        <button id="btn-pause" class="icon-btn hidden" type="button" aria-label="Pausar" title="Pausar (P)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+        </button>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Silenciar" title="Som (M)">
+          <svg class="ico-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg>
+          <svg class="ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path class="wave" d="M16.5 9.5l5 5M21.5 9.5l-5 5" /></svg>
+        </button>
+      </div>
+
+      <!-- HUD em jogo -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <div class="hud-panel hud-score">
+          <div class="hud-label">Pontuação</div>
+          <div id="hud-score" class="hud-value">0</div>
+          <div class="hud-combo">
+            <span id="hud-mult" class="mult">x1</span>
+            <span class="combo-track"><span id="hud-combo-bar" class="combo-fill"></span></span>
+          </div>
+        </div>
+
+        <div class="hud-panel hud-speed">
+          <div id="hud-kmh" class="hud-value">0</div>
+          <div class="hud-label">KM/H</div>
+        </div>
+
+        <button id="hud-overdrive" class="hud-panel hud-overdrive" type="button" tabindex="-1">
+          <div class="od-head">
+            <span class="hud-label">Overdrive</span>
+            <span id="hud-od-hint" class="od-hint">Carregando</span>
+          </div>
+          <div class="od-track">
+            <span id="hud-od-bar" class="od-fill"></span>
+            <span class="od-mark"></span>
+          </div>
+        </button>
+
+        <div id="hud-shield" class="hud-panel hud-shield" title="Escudo defletor">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6l-8-3z" /></svg>
+          <span class="hud-label">Escudo</span>
+        </div>
+
+        <div id="popups"></div>
+      </div>
+
+      <!-- Tela inicial -->
+      <section id="menu" class="screen">
+        <div class="card menu-card">
+          <header class="title-block">
+            <div class="kicker">Canyon Run · Setor 7</div>
+            <h1 class="title"><span>Infinity</span><b>Pod</b></h1>
+            <p class="tagline">Corrida infinita em alta velocidade. Tire fina, carregue o turbo, não bata.</p>
+          </header>
+
+          <form id="start-form" autocomplete="off">
+            <label class="field">
+              <span class="field-label">Piloto / Nick</span>
+              <input id="pilot" name="pilot" type="text" maxlength="16" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
+            </label>
+            <button id="btn-play" class="btn primary" type="submit">Jogar <kbd>Enter</kbd></button>
+          </form>
+
+          <div class="menu-grid">
+            <div class="controls">
+              <h2>Controles</h2>
+              <ul>
+                <li><span class="keys"><kbd>←</kbd><kbd>→</kbd> <i>ou</i> <kbd>A</kbd><kbd>D</kbd></span><span>Trocar de faixa</span></li>
+                <li><span class="keys"><kbd>Espaço</kbd> <kbd>W</kbd> <kbd>↑</kbd></span><span>Overdrive (barra ≥ 30%)</span></li>
+                <li><span class="keys"><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pausar</span></li>
+                <li><span class="keys touch">Deslize ← → ↑</span><span>No celular</span></li>
+              </ul>
+              <p class="hint">Passe colado nos obstáculos para <b>NEAR MISS</b>: bônus, combo e turbo.</p>
+            </div>
+            <div class="board">
+              <h2>Top 5</h2>
+              <ol id="menu-board" class="board-list"></ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pausa -->
+      <section id="pause" class="screen hidden">
+        <div class="card small-card">
+          <h2 class="big">Pausado</h2>
+          <button id="btn-resume" class="btn primary" type="button">Continuar <kbd>P</kbd></button>
+          <button id="btn-quit" class="btn ghost" type="button">Sair para o menu</button>
+        </div>
+      </section>
+
+      <!-- Game over -->
+      <section id="gameover" class="screen hidden">
+        <div class="card over-card">
+          <div id="over-record" class="record hidden">★ Novo recorde ★</div>
+          <h2 class="big danger">Fim de corrida</h2>
+          <div class="over-stats">
+            <div class="stat main">
+              <span class="stat-label">Pontuação final</span>
+              <span id="over-score" class="stat-value">0</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Vel. máxima</span>
+              <span class="stat-value"><span id="over-speed">0</span><small> KM/H</small></span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Near miss</span>
+              <span id="over-near" class="stat-value">0</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Anéis</span>
+              <span id="over-rings" class="stat-value">0</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Tempo</span>
+              <span id="over-time" class="stat-value">0s</span>
+            </div>
+          </div>
+          <div class="board">
+            <h2>Top 10</h2>
+            <ol id="over-board" class="board-list"></ol>
+          </div>
+          <div class="over-actions">
+            <button id="btn-again" class="btn primary" type="button">Jogar novamente <kbd>Espaço</kbd></button>
+            <button id="btn-menu" class="btn ghost" type="button">Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="fatal" class="screen hidden">
+        <div class="card small-card">
+          <h2 class="big danger">WebGL indisponível</h2>
+          <p id="fatal-msg">Não foi possível iniciar o renderizador 3D neste navegador.</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

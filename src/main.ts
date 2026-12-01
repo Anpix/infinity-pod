@@ -1,0 +1,336 @@
+import './style.css';
+import { CONFIG } from './config';
+import { SoundEngine } from './audio';
+import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
+import { leaderboard, sanitizeName, type ScoreEntry } from './leaderboard';
+
+function el<T extends HTMLElement = HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Elemento #${id} não encontrado`);
+  return node as T;
+}
+
+const fmt = new Intl.NumberFormat('pt-BR');
+const isTouch = window.matchMedia('(pointer: coarse)').matches;
+const readyHint = isTouch ? 'Pronto · Toque' : 'Pronto · Espaço';
+
+const app = el('app');
+const canvas = el<HTMLCanvasElement>('game');
+const hud = el('hud');
+const menu = el('menu');
+const pauseScreen = el('pause');
+const overScreen = el('gameover');
+const flash = el('fx-flash');
+const popups = el('popups');
+
+const hudScore = el('hud-score');
+const hudMult = el('hud-mult');
+const hudCombo = el('hud-combo-bar');
+const hudKmh = el('hud-kmh');
+const hudOverdrive = el<HTMLButtonElement>('hud-overdrive');
+const hudOdBar = el('hud-od-bar');
+const hudOdHint = el('hud-od-hint');
+const hudShield = el('hud-shield');
+
+const pilotInput = el<HTMLInputElement>('pilot');
+const startForm = el<HTMLFormElement>('start-form');
+const btnPause = el<HTMLButtonElement>('btn-pause');
+const btnMute = el<HTMLButtonElement>('btn-mute');
+const btnResume = el<HTMLButtonElement>('btn-resume');
+const btnQuit = el<HTMLButtonElement>('btn-quit');
+const btnAgain = el<HTMLButtonElement>('btn-again');
+const btnMenu = el<HTMLButtonElement>('btn-menu');
+
+const menuBoard = el('menu-board');
+const overBoard = el('over-board');
+const overRecord = el('over-record');
+const overScore = el('over-score');
+const overSpeed = el('over-speed');
+const overNear = el('over-near');
+const overRings = el('over-rings');
+const overTime = el('over-time');
+
+// ---------------------------------------------------------------------------
+// Áudio (só inicializa de verdade após a primeira interação)
+// ---------------------------------------------------------------------------
+
+const audio = new SoundEngine(leaderboard.getMuted());
+
+function syncMuteButton(): void {
+  btnMute.classList.toggle('muted', audio.isMuted);
+  btnMute.setAttribute('aria-label', audio.isMuted ? 'Ativar som' : 'Silenciar');
+}
+
+function toggleMute(): void {
+  audio.init();
+  const muted = audio.toggleMute();
+  leaderboard.setMuted(muted);
+  syncMuteButton();
+}
+
+const unlockAudio = (): void => audio.init();
+window.addEventListener('pointerdown', unlockAudio, { once: true });
+window.addEventListener('keydown', unlockAudio, { once: true });
+
+// ---------------------------------------------------------------------------
+// Ranking
+// ---------------------------------------------------------------------------
+
+function boardRow(entry: ScoreEntry, position: number, highlight: boolean): HTMLLIElement {
+  const li = document.createElement('li');
+  if (highlight) li.classList.add('me');
+  const cell = (cls: string, text: string): void => {
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = text;
+    li.appendChild(span);
+  };
+  cell('pos', `${position}º`);
+  cell('name', entry.name);
+  cell('spd', `${fmt.format(entry.maxSpeed)} km/h`);
+  cell('pts', fmt.format(entry.score));
+  return li;
+}
+
+function renderBoard(target: HTMLElement, entries: ScoreEntry[], limit: number, highlightId?: string): void {
+  target.replaceChildren();
+  if (entries.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Nenhuma corrida registrada ainda.';
+    target.appendChild(li);
+    return;
+  }
+  entries.slice(0, limit).forEach((entry, i) => target.appendChild(boardRow(entry, i + 1, entry.id === highlightId)));
+  // jogador fora do Top: mostra a posição real logo abaixo
+  if (highlightId) {
+    const index = entries.findIndex((e) => e.id === highlightId);
+    if (index >= limit) target.appendChild(boardRow(entries[index], index + 1, true));
+  }
+}
+
+async function refreshMenuBoard(): Promise<void> {
+  const top = await leaderboard.top(CONFIG.leaderboard.menuPreview);
+  renderBoard(menuBoard, top, CONFIG.leaderboard.menuPreview);
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+
+const hudCache = {
+  score: -1,
+  multiplier: -1,
+  combo: -1,
+  kmh: -1,
+  overdrive: -1,
+  odState: '',
+  shield: false,
+};
+
+function resetHudCache(): void {
+  hudCache.score = -1;
+  hudCache.multiplier = -1;
+  hudCache.combo = -1;
+  hudCache.kmh = -1;
+  hudCache.overdrive = -1;
+  hudCache.odState = '';
+  hudCache.shield = false;
+  hudShield.classList.remove('on');
+  app.classList.remove('overdrive', 'shielded');
+}
+
+function updateHud(h: HudData): void {
+  if (h.score !== hudCache.score) {
+    hudCache.score = h.score;
+    hudScore.textContent = fmt.format(h.score);
+  }
+  if (h.multiplier !== hudCache.multiplier) {
+    const grew = h.multiplier > hudCache.multiplier && hudCache.multiplier > 0;
+    hudCache.multiplier = h.multiplier;
+    hudMult.textContent = `x${h.multiplier}`;
+    hudMult.classList.toggle('hot', h.multiplier >= 4);
+    if (grew) {
+      hudMult.classList.remove('bump');
+      void hudMult.offsetWidth;
+      hudMult.classList.add('bump');
+    }
+  }
+  const combo = Math.round(h.comboFrac * 100);
+  if (combo !== hudCache.combo) {
+    hudCache.combo = combo;
+    hudCombo.style.transform = `scaleX(${combo / 100})`;
+  }
+  if (h.kmh !== hudCache.kmh) {
+    hudCache.kmh = h.kmh;
+    hudKmh.textContent = String(h.kmh);
+  }
+  const od = Math.round(h.overdrive * 200);
+  if (od !== hudCache.overdrive) {
+    hudCache.overdrive = od;
+    hudOdBar.style.transform = `scaleX(${od / 200})`;
+  }
+  const odState = h.overdriveActive ? 'active' : h.overdriveReady ? 'ready' : 'charging';
+  if (odState !== hudCache.odState) {
+    hudCache.odState = odState;
+    hudOverdrive.classList.toggle('active', odState === 'active');
+    hudOverdrive.classList.toggle('ready', odState === 'ready');
+    hudOdHint.textContent = odState === 'active' ? 'Ativo · 2x pontos' : odState === 'ready' ? readyHint : 'Carregando';
+    app.classList.toggle('overdrive', odState === 'active');
+  }
+  if (h.shield !== hudCache.shield) {
+    hudCache.shield = h.shield;
+    hudShield.classList.toggle('on', h.shield);
+    app.classList.toggle('shielded', h.shield);
+  }
+}
+
+function showPopup(text: string, kind: PopupKind, side: number): void {
+  const node = document.createElement('div');
+  node.className = `popup ${kind}`;
+  if (kind === 'near' && side !== 0) node.classList.add(side < 0 ? 'left' : 'right');
+  if (kind === 'ring') node.style.left = `${46 + Math.random() * 8}%`;
+  node.textContent = text;
+  popups.appendChild(node);
+  node.addEventListener('animationend', () => node.remove(), { once: true });
+  while (popups.childElementCount > 8) popups.firstElementChild?.remove();
+}
+
+function showFlash(kind: FlashKind): void {
+  flash.className = '';
+  void flash.offsetWidth;
+  flash.className = kind;
+}
+
+// ---------------------------------------------------------------------------
+// Fluxo de telas
+// ---------------------------------------------------------------------------
+
+function onStateChange(state: GameState, previous: GameState): void {
+  menu.classList.toggle('hidden', state !== 'MENU');
+  pauseScreen.classList.toggle('hidden', state !== 'PAUSED');
+  overScreen.classList.toggle('hidden', state !== 'GAMEOVER');
+  hud.classList.toggle('hidden', state !== 'PLAYING' && state !== 'PAUSED');
+  btnPause.classList.toggle('hidden', state !== 'PLAYING');
+
+  if (state === 'PLAYING' && previous !== 'PAUSED') {
+    resetHudCache();
+    popups.replaceChildren();
+    canvas.focus({ preventScroll: true });
+  }
+  if (state === 'GAMEOVER' || state === 'MENU') {
+    app.classList.remove('overdrive', 'shielded');
+  }
+  if (state === 'MENU') {
+    void refreshMenuBoard();
+  }
+  if (state === 'PAUSED') btnResume.focus({ preventScroll: true });
+}
+
+async function onGameOver(result: GameResult): Promise<void> {
+  overScore.textContent = fmt.format(result.score);
+  overSpeed.textContent = fmt.format(result.maxKmh);
+  overNear.textContent = fmt.format(result.nearMisses);
+  overRings.textContent = fmt.format(result.rings);
+  overTime.textContent = `${Math.round(result.seconds)}s`;
+
+  const isRecord = result.score > 0 && leaderboard.commitBest(result.score);
+  overRecord.classList.toggle('hidden', !isRecord);
+
+  const entry = await leaderboard.submit({
+    name: pilotInput.value,
+    score: result.score,
+    maxSpeed: result.maxKmh,
+  });
+  const all = await leaderboard.top(CONFIG.leaderboard.keep);
+  renderBoard(overBoard, all, CONFIG.leaderboard.top, entry.id);
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+function boot(): void {
+  let game: Game;
+  try {
+    game = new Game(canvas, audio, {
+      onStateChange,
+      onHud: updateHud,
+      onPopup: showPopup,
+      onFlash: showFlash,
+      onGameOver: (result) => void onGameOver(result),
+    });
+  } catch (err) {
+    menu.classList.add('hidden');
+    el('fatal').classList.remove('hidden');
+    el('fatal-msg').textContent =
+      err instanceof Error ? `Não foi possível iniciar o renderizador 3D: ${err.message}` : 'Erro desconhecido.';
+    console.error(err);
+    return;
+  }
+
+  pilotInput.value = leaderboard.getPilot();
+  syncMuteButton();
+  void refreshMenuBoard();
+
+  const startRun = (): void => {
+    const name = sanitizeName(pilotInput.value);
+    pilotInput.value = name;
+    leaderboard.setPilot(name);
+    pilotInput.blur();
+    audio.init();
+    audio.uiClick();
+    game.start();
+  };
+
+  startForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startRun();
+  });
+
+  btnAgain.addEventListener('click', () => {
+    audio.init();
+    game.start();
+  });
+  btnMenu.addEventListener('click', () => {
+    audio.uiClick();
+    game.toMenu();
+  });
+  btnPause.addEventListener('click', () => game.pause());
+  btnResume.addEventListener('click', () => game.resume());
+  btnQuit.addEventListener('click', () => game.toMenu());
+  btnMute.addEventListener('click', () => {
+    toggleMute();
+    btnMute.blur();
+  });
+  hudOverdrive.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    game.tryOverdrive();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement | null;
+    const typing = !!target && target.tagName === 'INPUT';
+    if (e.code === 'KeyM' && !typing && !e.repeat) {
+      toggleMute();
+      return;
+    }
+    // Enter no menu inicia a corrida mesmo sem foco no formulário
+    if (e.code === 'Enter' && game.currentState === 'MENU' && !startForm.contains(target)) {
+      e.preventDefault();
+      startRun();
+    }
+  });
+
+  // evita menu de contexto/arrasto atrapalhando o swipe
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.tabIndex = -1;
+
+  if (import.meta.env.DEV) {
+    (window as unknown as { __game: Game }).__game = game;
+  }
+
+  game.run();
+}
+
+boot();
