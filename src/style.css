@@ -234,6 +234,73 @@ input {
   stroke-linecap: round;
 }
 
+.icon-btn.chip {
+  cursor: default;
+  border-color: var(--cyan);
+}
+
+.icon-btn.chip svg {
+  fill: var(--cyan);
+  filter: drop-shadow(0 0 6px rgba(61, 242, 255, 0.7));
+}
+
+#toast {
+  position: absolute;
+  top: calc(18px + var(--safe-t));
+  left: 50%;
+  z-index: 40;
+  padding: 9px 18px;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  background: var(--panel-solid);
+  border: 1px solid rgba(61, 242, 255, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -14px);
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+  white-space: nowrap;
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.pad-only {
+  display: none;
+}
+
+#app.pad .pad-only {
+  display: inline-block;
+}
+
+.controls .pad-row span:last-child {
+  font-size: 12.5px;
+  text-align: right;
+}
+
+#app.pad .controls .pad-row {
+  color: var(--text);
+}
+
+.hint .amber {
+  color: #ffc21a;
+}
+
+.hint .pink {
+  color: var(--pink);
+}
+
+.hint .cyan {
+  color: var(--cyan);
+}
+
 #btn-mute .ico-off {
   display: none;
 }
@@ -858,7 +925,7 @@ kbd {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 9px;
+  gap: 7px;
 }
 
 .controls li {
@@ -1037,7 +1104,7 @@ kbd {
 
 .over-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
 
@@ -1103,7 +1170,7 @@ kbd {
   }
 
   .over-stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 
   .hud-panel {

@@ -337,6 +337,18 @@ export class SoundEngine {
     this.tone({ type: 'sawtooth', from: 320, to: 40, duration: 0.5, gain: 0.22 });
   }
 
+  /** Pulo: impulso curto ascendente. */
+  jump(): void {
+    this.tone({ type: 'triangle', from: 210, to: 520, duration: 0.16, gain: 0.13 });
+    this.noise({ filter: 'bandpass', from: 700, to: 2400, q: 1.2, duration: 0.2, gain: 0.2, attack: 0.02 });
+  }
+
+  /** Pouso: baque grave proporcional à queda (0..1). */
+  land(strength: number): void {
+    this.tone({ type: 'sine', from: 120, to: 48, duration: 0.16, gain: 0.16 + strength * 0.2 });
+    this.noise({ filter: 'lowpass', from: 900, to: 160, duration: 0.14, gain: 0.1 + strength * 0.16 });
+  }
+
   uiClick(): void {
     this.tone({ type: 'triangle', from: 720, to: 1080, duration: 0.08, gain: 0.1 });
   }

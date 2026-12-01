@@ -11,6 +11,12 @@ export interface PodFrame {
   /** 0..1 blend do turbo. */
   overdrive: number;
   worldSpeed: number;
+  /** Altura acima do voo normal (pulo/plataforma). */
+  height: number;
+  /** Altura do piso sob o pod (onde ficam sombra e poeira). */
+  floor: number;
+  /** Velocidade vertical suavizada (inclina o nariz). */
+  vy: number;
   /** Emite partículas de exaustão/poeira. */
   emit: boolean;
   /** Pisca (invencibilidade pós-escudo). */
@@ -133,6 +139,8 @@ export class Podracer {
   private shieldAmt = 0;
   private shieldFlash = 0;
   private exploded = false;
+  private grounded = true;
+  private floorY = 0;
 
   constructor(fx: Fx) {
     this.fx = fx;
@@ -628,16 +636,22 @@ export class Podracer {
 
     this.root.position.x = f.x;
     const bob = Math.sin(t * 2.3) * 0.09 + Math.sin(t * 5.3) * 0.025;
-    this.root.position.y = CONFIG.pod.hoverHeight + bob;
+    this.root.position.y = CONFIG.pod.hoverHeight + bob + f.height;
 
-    // sombra/brilho no chão (compensa a altura do root)
-    const groundY = -this.root.position.y;
+    // sombra/brilho projetados no piso (chão ou topo da plataforma), encolhendo com a altitude
+    const groundY = f.floor - this.root.position.y;
+    const altitude = Math.max(0, f.height - f.floor);
+    const fade = 1 - Math.min(altitude / 5, 0.65);
     this.shadow.position.set(0, groundY + 0.07, 0.4);
+    this.shadow.scale.set(5.4 * (0.55 + fade * 0.45), 1, 9.5 * (0.55 + fade * 0.45));
+    this.matShadow.opacity = 0.55 * fade;
     this.hoverGlow.position.set(0, groundY + 0.09, 0);
-    this.matHoverGlow.opacity = 0.28 + f.overdrive * 0.4 + Math.sin(t * 9) * 0.04;
+    this.matHoverGlow.opacity = (0.28 + f.overdrive * 0.4 + Math.sin(t * 9) * 0.04) * fade * fade;
+    this.grounded = altitude < 0.4;
+    this.floorY = f.floor;
 
     if (this.exploded) {
-      this.updateWreck(dt, groundY);
+      this.updateWreck(dt, -this.root.position.y);
       return;
     }
 
@@ -648,7 +662,9 @@ export class Podracer {
     this.yaw += (targetYaw - this.yaw) * damp(10, dt);
     this.tilt.rotation.z = this.roll + Math.sin(t * 1.7) * 0.022;
     this.tilt.rotation.y = this.yaw;
-    this.tilt.rotation.x = -0.02 - f.overdrive * 0.06 + Math.sin(t * 3.1) * 0.012;
+    // nariz sobe na decolagem/rampa e desce na queda
+    const pitch = clamp(f.vy * 0.013, -0.24, 0.28);
+    this.tilt.rotation.x = -0.02 - f.overdrive * 0.06 + Math.sin(t * 3.1) * 0.012 + pitch;
     this.tilt.visible = f.blink ? Math.floor(t * 18) % 2 === 0 : true;
 
     // --- turbinas: flutuação independente, ventoinha, aletas, chamas ---
@@ -730,6 +746,8 @@ export class Podracer {
       });
     }
 
+    // poeira só quando o pod está rente ao piso
+    if (!this.grounded) this.dustAcc = 0;
     while (this.dustAcc >= 1) {
       this.dustAcc -= 1;
       const e = this.engines[Math.random() < 0.5 ? 0 : 1];
@@ -737,7 +755,7 @@ export class Podracer {
       const tone = 0.85 + Math.random() * 0.3;
       this.fx.dust.emit({
         x: this.tmp.x + (Math.random() - 0.5) * 0.9,
-        y: 0.12 + Math.random() * 0.15,
+        y: this.floorY + 0.12 + Math.random() * 0.15,
         z: this.tmp.z + 0.4 + Math.random() * 1.2,
         vx: e.side * (0.4 + Math.random() * 2.4),
         vy: 0.5 + Math.random() * 1.6,

@@ -20,7 +20,11 @@ export const CONFIG = {
     start: 84,
     max: 150,
     /** Constante de tempo (s) da curva exponencial start -> max. */
-    rampSeconds: 95,
+    rampSeconds: 55,
+    /** Depois de `endlessAfter` s a velocidade segue subindo linearmente (até `endlessCap` a mais). */
+    endlessAfter: 60,
+    endlessPerSecond: 0.24,
+    endlessCap: 85,
     /** Resposta da velocidade real em direção à velocidade alvo. */
     response: 2.4,
     kmhFactor: 6,
@@ -29,25 +33,62 @@ export const CONFIG = {
 
   difficulty: {
     /** Janela inicial fácil: 1 obstáculo por onda, espaçamento largo. */
-    graceSeconds: 15,
+    graceSeconds: 12,
     /** Tempo de corrida em que a densidade chega no máximo. */
-    fullSeconds: 150,
+    fullSeconds: 95,
+    /** Segunda fase: até aqui os padrões continuam ficando mais cruéis. */
+    lateSeconds: 260,
     /** Intervalo entre ondas, em segundos de viagem na velocidade base. */
-    rowGapStart: 1.3,
-    rowGapEnd: 0.66,
+    rowGapStart: 1.25,
+    rowGapEnd: 0.58,
+    /** Na segunda fase o intervalo continua caindo até aqui. */
+    rowGapLate: 0.5,
+    /** Folga extra antes/depois de uma onda que obriga a pular (nunca menos que um pulo inteiro). */
+    jumpRowGapMult: 1.3,
+    jumpRowGapMin: 0.68,
     firstRowZ: 210,
   },
 
   overdrive: {
     minCharge: 0.3,
-    startCharge: 0.2,
+    startCharge: 0.1,
     drainPerSec: 0.2,
-    passivePerSec: 0.012,
-    ringCharge: 0.05,
-    nearMissCharge: 0.14,
+    /** Carga lenta: ~8 s jogando bem para chegar em 30%, ~25 s para encher. */
+    passivePerSec: 0.004,
+    ringCharge: 0.008,
+    nearMissCharge: 0.025,
+    jumpOverCharge: 0.015,
     scoreMult: 2,
     /** Invencibilidade residual quando o turbo acaba. */
     graceSeconds: 0.75,
+  },
+
+  jump: {
+    /** Apogeu ~3.4 u, ~0.6 s no ar (menor que o intervalo mínimo em volta de uma onda de pulo). */
+    velocity: 22.6,
+    gravity: 75,
+    /** Descida rápida (baixo / S). */
+    diveVelocity: -36,
+    /** Ainda aceita o pulo logo depois de sair de uma borda. */
+    coyoteSeconds: 0.1,
+    /** Pulo apertado um pouco antes de pousar é executado ao tocar o chão. */
+    bufferSeconds: 0.14,
+  },
+
+  platform: {
+    height: 2.6,
+    rampLength: 16,
+    minLength: 70,
+    maxLength: 170,
+    firstAfter: 16,
+    /** Distância (u) mínima/máxima entre o fim de uma plataforma e o início da próxima. */
+    cooldownMin: 160,
+    cooldownMax: 520,
+    rampChance: 0.7,
+    /** Quanto o pod pode estar abaixo do topo e ainda "subir" na plataforma. */
+    tolerance: 0.6,
+    /** Trecho sem obstáculos depois do fim (pouso). */
+    landingClear: 55,
   },
 
   shield: {
@@ -62,6 +103,7 @@ export const CONFIG = {
     ring: 50,
     nearMiss: 150,
     smash: 100,
+    jumpOver: 100,
     /** Multiplicador máximo (x9 exige 64 near-misses encadeados). */
     comboMax: 9,
     comboSeconds: 4,
@@ -75,6 +117,8 @@ export const CONFIG = {
     /** < 1 perdoa raspões (0.85 = 15% mais generosa para o jogador). */
     forgiveness: 0.85,
     pickupRadius: 1.9,
+    /** Tolerância vertical para pegar coletáveis. */
+    pickupHeight: 1.8,
     /** Distância máxima (em faixas) até a borda do obstáculo para contar "fina". */
     nearMissLanes: 1.4,
   },
@@ -127,6 +171,8 @@ export const CONFIG = {
     amber: 0xffb347,
     hazard: 0xff3a2a,
     barrier: 0xff2d7a,
+    /** Âmbar = dá para pular por cima. */
+    fence: 0xffc21a,
     gold: 0xffc93a,
   },
 
@@ -150,6 +196,14 @@ export type LaneIndex = -2 | -1 | 0 | 1 | 2;
 export const laneToX = (lane: number): number => lane * CONFIG.lanes.width;
 export const toKmh = (speed: number): number => Math.round(speed * CONFIG.speed.kmhFactor);
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** Velocidade base (sem turbo) em função do tempo de corrida: exponencial + rampa infinita. */
+export function baseSpeedAt(elapsed: number): number {
+  const s = CONFIG.speed;
+  const curve = s.start + (s.max - s.start) * (1 - Math.exp(-elapsed / s.rampSeconds));
+  const endless = Math.min(s.endlessCap, Math.max(0, elapsed - s.endlessAfter) * s.endlessPerSecond);
+  return curve + endless;
+}
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** Fator de suavização independente de framerate. */
 export const damp = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);

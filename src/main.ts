@@ -12,7 +12,8 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const fmt = new Intl.NumberFormat('pt-BR');
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
-const readyHint = isTouch ? 'Pronto · Toque' : 'Pronto · Espaço';
+let padConnected = false;
+const readyHint = (): string => (padConnected ? 'Pronto · X' : isTouch ? 'Pronto · Toque' : 'Pronto · Shift');
 
 const app = el('app');
 const canvas = el<HTMLCanvasElement>('game');
@@ -49,6 +50,9 @@ const overSpeed = el('over-speed');
 const overNear = el('over-near');
 const overRings = el('over-rings');
 const overTime = el('over-time');
+const overHops = el('over-hops');
+const padChip = el('pad-chip');
+const toast = el('toast');
 
 // ---------------------------------------------------------------------------
 // Áudio (só inicializa de verdade após a primeira interação)
@@ -68,9 +72,10 @@ function toggleMute(): void {
   syncMuteButton();
 }
 
+// só com controle o navegador pode manter o áudio suspenso: qualquer clique/tecla posterior destrava
 const unlockAudio = (): void => audio.init();
-window.addEventListener('pointerdown', unlockAudio, { once: true });
-window.addEventListener('keydown', unlockAudio, { once: true });
+window.addEventListener('pointerdown', unlockAudio);
+window.addEventListener('keydown', unlockAudio);
 
 // ---------------------------------------------------------------------------
 // Ranking
@@ -175,7 +180,7 @@ function updateHud(h: HudData): void {
     hudCache.odState = odState;
     hudOverdrive.classList.toggle('active', odState === 'active');
     hudOverdrive.classList.toggle('ready', odState === 'ready');
-    hudOdHint.textContent = odState === 'active' ? 'Ativo · 2x pontos' : odState === 'ready' ? readyHint : 'Carregando';
+    hudOdHint.textContent = odState === 'active' ? 'Ativo · 2x pontos' : odState === 'ready' ? readyHint() : 'Carregando';
     app.classList.toggle('overdrive', odState === 'active');
   }
   if (h.shield !== hudCache.shield) {
@@ -194,6 +199,31 @@ function showPopup(text: string, kind: PopupKind, side: number): void {
   popups.appendChild(node);
   node.addEventListener('animationend', () => node.remove(), { once: true });
   while (popups.childElementCount > 8) popups.firstElementChild?.remove();
+}
+
+let toastTimer = 0;
+function showToast(text: string): void {
+  toast.textContent = text;
+  toast.classList.add('show');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove('show'), 2600);
+}
+
+/** Troca as dicas de tecla dos botões conforme o dispositivo em uso. */
+function syncInputHints(): void {
+  app.classList.toggle('pad', padConnected);
+  padChip.classList.toggle('hidden', !padConnected);
+  document.querySelectorAll<HTMLElement>('[data-key]').forEach((node) => {
+    node.textContent = padConnected ? (node.dataset.pad ?? '') : (node.dataset.key ?? '');
+  });
+  hudCache.odState = '';
+}
+
+function onGamepad(connected: boolean, name: string): void {
+  padConnected = connected;
+  syncInputHints();
+  const short = name.replace(/\s*\(.*\)\s*/g, '').trim() || 'Controle';
+  showToast(connected ? `Controle conectado: ${short}` : 'Controle desconectado');
 }
 
 function showFlash(kind: FlashKind): void {
@@ -232,6 +262,7 @@ async function onGameOver(result: GameResult): Promise<void> {
   overSpeed.textContent = fmt.format(result.maxKmh);
   overNear.textContent = fmt.format(result.nearMisses);
   overRings.textContent = fmt.format(result.rings);
+  overHops.textContent = fmt.format(result.hops);
   overTime.textContent = `${Math.round(result.seconds)}s`;
 
   const isRecord = result.score > 0 && leaderboard.commitBest(result.score);
@@ -252,6 +283,7 @@ async function onGameOver(result: GameResult): Promise<void> {
 
 function boot(): void {
   let game: Game;
+  let startRun: () => void = () => undefined;
   try {
     game = new Game(canvas, audio, {
       onStateChange,
@@ -259,6 +291,8 @@ function boot(): void {
       onPopup: showPopup,
       onFlash: showFlash,
       onGameOver: (result) => void onGameOver(result),
+      onMenuStart: () => startRun(),
+      onGamepad,
     });
   } catch (err) {
     menu.classList.add('hidden');
@@ -273,7 +307,7 @@ function boot(): void {
   syncMuteButton();
   void refreshMenuBoard();
 
-  const startRun = (): void => {
+  startRun = (): void => {
     const name = sanitizeName(pilotInput.value);
     pilotInput.value = name;
     leaderboard.setPilot(name);

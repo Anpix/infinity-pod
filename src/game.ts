@@ -3,10 +3,11 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { CONFIG, clamp, damp, laneToX, toKmh } from './config';
+import { CONFIG, baseSpeedAt, clamp, damp, laneToX, toKmh } from './config';
 import { ParticleSystem, type Fx } from './particles';
 import { Podracer } from './podracer';
-import { World, type Obstacle } from './world';
+import { World, platformHeightAt, type Obstacle } from './world';
+import { GamepadInput } from './gamepad';
 import type { SoundEngine } from './audio';
 
 export type GameState = 'MENU' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
@@ -32,6 +33,8 @@ export interface GameResult {
   distance: number;
   seconds: number;
   nearMisses: number;
+  /** Obstáculos baixos pulados. */
+  hops: number;
   rings: number;
   smashes: number;
   bestMultiplier: number;
@@ -43,6 +46,10 @@ export interface GameCallbacks {
   onPopup(text: string, kind: PopupKind, side: number): void;
   onFlash(kind: FlashKind): void;
   onGameOver(result: GameResult): void;
+  /** Controle pediu para começar a corrida a partir do menu (A / Start). */
+  onMenuStart(): void;
+  /** Controle conectado/desconectado. */
+  onGamepad(connected: boolean, name: string): void;
 }
 
 const DEG = Math.PI / 180;
@@ -70,6 +77,15 @@ export class Game {
   private lane = 0;
   private x = 0;
   private lateralVel = 0;
+  /** Altura acima do voo normal (pulo / plataforma). */
+  private y = 0;
+  private vy = 0;
+  private visualVy = 0;
+  /** Altura do piso sob o pod (0 = chão, >0 = plataforma/rampa). */
+  private floor = 0;
+  private grounded = true;
+  private coyote = 0;
+  private jumpBuffer = 0;
 
   // corrida
   private elapsed = 0;
@@ -92,6 +108,8 @@ export class Game {
   private gameOverAt = 0;
   private maxSpeed = 0;
   private nearMisses = 0;
+  private hops = 0;
+  private jumps = 0;
   private rings = 0;
   private smashes = 0;
   private ringChain = 0;
@@ -114,7 +132,9 @@ export class Game {
   private pointerY = 0;
   private pointerTime = 0;
   private pointerMoved = false;
-  private pointerBoosted = false;
+  private pointerVertical = false;
+
+  private readonly pad: GamepadInput;
 
   constructor(canvas: HTMLCanvasElement, audio: SoundEngine, callbacks: GameCallbacks) {
     this.canvas = canvas;
@@ -137,6 +157,8 @@ export class Game {
 
     if (CONFIG.fx.bloom) this.setupComposer();
     this.resize();
+
+    this.pad = new GamepadInput((connected, name) => this.cb.onGamepad(connected, name));
 
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKeyDown);
@@ -173,6 +195,7 @@ export class Game {
     this.lane = 0;
     this.x = 0;
     this.lateralVel = 0;
+    this.resetVertical();
     this.elapsed = 0;
     this.speed = Math.max(Math.min(this.speed, CONFIG.speed.start), CONFIG.speed.menu);
     this.baseSpeed = CONFIG.speed.start;
@@ -192,6 +215,8 @@ export class Game {
     this.crashTimer = 0;
     this.maxSpeed = 0;
     this.nearMisses = 0;
+    this.hops = 0;
+    this.jumps = 0;
     this.rings = 0;
     this.smashes = 0;
     this.ringChain = 0;
@@ -229,6 +254,7 @@ export class Game {
     this.fx.glow.clear();
     this.fx.dust.clear();
     this.lane = 0;
+    this.resetVertical();
     this.odActive = false;
     this.odBlend = 0;
     this.shield = false;
@@ -251,11 +277,34 @@ export class Game {
     this.audio.laneChange();
   }
 
+  /** Pulo (com buffer: apertar um pouco antes de pousar ainda vale). */
+  jump(): void {
+    if (this.state !== 'PLAYING' || this.dead) return;
+    this.jumpBuffer = CONFIG.jump.bufferSeconds;
+  }
+
+  /** Descida rápida no ar. */
+  dive(): void {
+    if (this.state !== 'PLAYING' || this.dead || this.grounded) return;
+    this.vy = Math.min(this.vy, CONFIG.jump.diveVelocity);
+  }
+
+  private resetVertical(): void {
+    this.y = 0;
+    this.vy = 0;
+    this.visualVy = 0;
+    this.floor = 0;
+    this.grounded = true;
+    this.coyote = 0;
+    this.jumpBuffer = 0;
+  }
+
   tryOverdrive(): void {
     if (this.state !== 'PLAYING' || this.dead || this.odActive) return;
     if (this.charge < CONFIG.overdrive.minCharge) return;
     this.odActive = true;
     this.odWasReady = false;
+    this.pad.rumble(0.6, 0.9, 350);
     this.audio.overdriveStart();
     this.trauma = Math.max(this.trauma, 0.45);
     this.cb.onFlash('overdrive');
@@ -273,6 +322,9 @@ export class Game {
       state: this.state,
       lane: this.lane,
       x: this.x,
+      y: this.y,
+      floor: this.floor,
+      grounded: this.grounded,
       speed: this.speed,
       elapsed: this.elapsed,
       score: Math.floor(this.score),
@@ -379,6 +431,18 @@ export class Game {
       case 'KeyW':
       case 'ArrowUp':
         e.preventDefault();
+        if (!e.repeat) this.jump();
+        break;
+      case 'ArrowDown':
+      case 'KeyS':
+        e.preventDefault();
+        if (!e.repeat) this.dive();
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+      case 'KeyE':
+      case 'KeyF':
+        e.preventDefault();
         if (!e.repeat) this.tryOverdrive();
         break;
       case 'KeyP':
@@ -406,7 +470,7 @@ export class Game {
     this.pointerY = e.clientY;
     this.pointerTime = performance.now();
     this.pointerMoved = false;
-    this.pointerBoosted = false;
+    this.pointerVertical = false;
     this.audio.init();
   };
 
@@ -421,9 +485,11 @@ export class Game {
       this.pointerX = e.clientX;
       this.pointerY = e.clientY;
       this.pointerMoved = true;
-    } else if (dy < -threshold * 1.5 && Math.abs(dy) > Math.abs(dx) && !this.pointerBoosted) {
-      this.tryOverdrive();
-      this.pointerBoosted = true;
+    } else if (Math.abs(dy) > threshold * 1.3 && Math.abs(dy) > Math.abs(dx) && !this.pointerVertical) {
+      // para cima = pulo, para baixo = descida rápida (uma vez por gesto)
+      if (dy < 0) this.jump();
+      else this.dive();
+      this.pointerVertical = true;
       this.pointerMoved = true;
     }
   };
@@ -455,7 +521,34 @@ export class Game {
     this.tick(dt);
   };
 
+  private pollGamepad(realDt: number): void {
+    const a = this.pad.poll(realDt);
+    switch (this.state) {
+      case 'MENU':
+        if (a.confirm) this.cb.onMenuStart();
+        break;
+      case 'PLAYING':
+        if (a.lane !== 0) this.moveLane(a.lane);
+        if (a.jump) this.jump();
+        if (a.dive) this.dive();
+        if (a.overdrive) this.tryOverdrive();
+        if (a.pause) this.pause();
+        break;
+      case 'PAUSED':
+        if (a.confirm || a.pause) this.resume();
+        else if (a.back) this.toMenu();
+        break;
+      case 'GAMEOVER':
+        if (a.confirm && this.clock - this.gameOverAt >= CONFIG.fx.restartLockSeconds) this.start();
+        else if (a.back) this.toMenu();
+        break;
+      default:
+        break;
+    }
+  }
+
   private tick(realDt: number): void {
+    this.pollGamepad(realDt);
     if (this.state === 'PAUSED') {
       this.render();
       return;
@@ -490,7 +583,7 @@ export class Game {
 
   private get speedNorm(): number {
     const { start, max } = CONFIG.speed;
-    return clamp((this.baseSpeed - start) / (max - start), 0, 1);
+    return clamp((this.baseSpeed - start) / (max - start), 0, 1.5);
   }
 
   /** Multiplicador cresce com a raiz da cadeia de near-misses: x2 com 1, x3 com 4, x4 com 9... */
@@ -513,6 +606,9 @@ export class Game {
       speedNorm: 0,
       overdrive: 0,
       worldSpeed: this.speed,
+      height: this.y,
+      floor: this.floor,
+      vy: this.visualVy,
       emit: true,
       blink: false,
     });
@@ -528,6 +624,9 @@ export class Game {
       speedNorm: 0,
       overdrive: 0,
       worldSpeed: this.speed,
+      height: this.y,
+      floor: this.floor,
+      vy: this.visualVy,
       emit: false,
       blink: false,
     });
@@ -549,6 +648,9 @@ export class Game {
         speedNorm: 0,
         overdrive: 0,
         worldSpeed: this.speed,
+        height: this.y,
+        floor: this.floor,
+        vy: this.visualVy,
         emit: false,
         blink: false,
       });
@@ -560,8 +662,8 @@ export class Game {
     this.elapsed += dt;
 
     // --- curva de velocidade (suave, exponencial) ---
-    const { start, max, rampSeconds, response, overdriveMult } = CONFIG.speed;
-    this.baseSpeed = start + (max - start) * (1 - Math.exp(-this.elapsed / rampSeconds));
+    const { max, response, overdriveMult } = CONFIG.speed;
+    this.baseSpeed = baseSpeedAt(this.elapsed);
 
     // --- overdrive ---
     if (this.odActive) {
@@ -582,7 +684,8 @@ export class Game {
     this.odBlend += ((this.odActive ? 1 : 0) - this.odBlend) * damp(this.odActive ? 6 : 2.6, dt);
     this.invuln = Math.max(0, this.invuln - dt);
 
-    const targetSpeed = this.baseSpeed * (1 + (overdriveMult - 1) * this.odBlend);
+    // o ganho do turbo é limitado em velocidades muito altas para o pod continuar controlável
+    const targetSpeed = this.baseSpeed + (overdriveMult - 1) * Math.min(this.baseSpeed, max) * this.odBlend;
     this.speed += (targetSpeed - this.speed) * damp(response + this.odBlend * 3, dt);
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
 
@@ -600,6 +703,9 @@ export class Game {
       overdrive: this.odBlend,
     });
 
+    this.handlePlatforms();
+    if (this.dead) return;
+    this.updateVertical(dt);
     this.handleObstacles();
     if (this.dead) return;
     this.handlePickups(dt);
@@ -624,6 +730,9 @@ export class Game {
       speedNorm: this.speedNorm,
       overdrive: this.odBlend,
       worldSpeed: this.speed,
+      height: this.y,
+      floor: this.floor,
+      vy: this.visualVy,
       emit: true,
       blink: this.invuln > 0,
     });
@@ -661,6 +770,7 @@ export class Game {
     const lanePos = this.x / laneWidth;
     let nearCount = 0;
     let nearSide = 0;
+    let hopCount = 0;
 
     for (const o of this.world.obstacles) {
       if (!o.active) continue;
@@ -668,8 +778,11 @@ export class Game {
       const reachX = (hb.podHalfWidth + o.halfWidth) * hb.forgiveness;
       // varredura em Z (prevZ..z) para não atravessar obstáculos em alta velocidade
       const overlapZ = o.z > -reachZ && o.prevZ < reachZ;
+      const overlapX = Math.abs(o.x - this.x) < reachX;
+      // obstáculos baixos passam por baixo do pod se ele estiver alto o bastante
+      const over = this.y >= o.jumpHeight;
 
-      if (overlapZ && Math.abs(o.x - this.x) < reachX) {
+      if (overlapZ && overlapX && !over) {
         if (this.odActive || this.odGrace > 0) {
           this.smash(o);
           continue;
@@ -688,8 +801,14 @@ export class Game {
 
       if (!o.passed && o.z >= 0) {
         o.passed = true;
+        if (overlapX && over) {
+          hopCount++;
+          continue;
+        }
         const gap = lanePos < o.laneMin ? o.laneMin - lanePos : lanePos > o.laneMax ? lanePos - o.laneMax : 0;
-        if (gap > 0 && gap <= hb.nearMissLanes) {
+        // raspão lateral só conta se o pod estiver na altura do obstáculo
+        const level = o.jumpHeight === Infinity || this.y < o.jumpHeight + 1;
+        if (gap > 0 && gap <= hb.nearMissLanes && level) {
           nearCount++;
           nearSide = o.x > this.x ? 1 : -1;
         }
@@ -697,6 +816,155 @@ export class Game {
     }
 
     if (nearCount > 0) this.awardNearMiss(nearCount, nearSide);
+    if (hopCount > 0) this.awardJumpOver(hopCount);
+  }
+
+  /** Passou por cima de um obstáculo baixo: bônus menor, mas alimenta combo e turbo. */
+  private awardJumpOver(count: number): void {
+    const sc = CONFIG.score;
+    const bonus = sc.jumpOver * count * this.scoreMult;
+    this.score += bonus;
+    this.hops += count;
+    const before = this.multiplier;
+    this.combo = Math.min((sc.comboMax - 1) ** 2, this.combo + count);
+    this.comboTimer = sc.comboSeconds;
+    this.bestMultiplier = Math.max(this.bestMultiplier, this.multiplier);
+    if (!this.odActive) this.charge = Math.min(1, this.charge + CONFIG.overdrive.jumpOverCharge * count);
+    this.audio.nearMiss(this.multiplier);
+    this.pad.rumble(0.1, 0.4, 70);
+    if (this.multiplier > before) this.cb.onPopup(`COMBO x${this.multiplier}`, 'combo', 0);
+    this.cb.onPopup(`POR CIMA +${Math.round(bonus)}!`, 'near', 0);
+  }
+
+  // -------------------------------------------------------------------------
+  // Pulo, piso e plataformas elevadas
+  // -------------------------------------------------------------------------
+
+  /** Calcula o piso sob o pod e resolve subida/colisão com as plataformas. */
+  private handlePlatforms(): void {
+    const hb = CONFIG.hitbox;
+    const pf = CONFIG.platform;
+    const reachX = (hb.podHalfWidth + CONFIG.lanes.width / 2 - 0.15) * hb.forgiveness;
+    const margin = hb.podHalfDepth * hb.forgiveness;
+    let floor = 0;
+
+    for (const p of this.world.platforms) {
+      if (!p.active) continue;
+      // o pod está em z = 0: zNear é o quanto ele já "entrou" na plataforma
+      const d = p.zNear;
+      const inZ = d > -margin && d < p.length;
+      const inX = Math.abs(p.x - this.x) < reachX;
+
+      if (inZ && inX) {
+        const h = d < 0 ? (p.hasRamp ? 0 : p.top) : platformHeightAt(p, 0);
+        if (!p.riding) {
+          const onRamp = p.hasRamp && d < pf.rampLength;
+          // de frente pela rampa sempre sobe; de lado só se já estiver quase na altura do piso
+          const frontEntry = !p.wasInZ && p.hasRamp;
+          const tolerance = onRamp ? pf.tolerance + 0.7 : pf.tolerance;
+          if (frontEntry || this.y + tolerance >= h) {
+            p.riding = true;
+          } else if (this.odActive || this.odGrace > 0 || this.invuln > 0 || this.shield) {
+            // invencível: em vez de bater, é jogado para cima da plataforma
+            if (this.shield && !this.odActive && this.odGrace <= 0 && this.invuln <= 0) this.breakShield();
+            else this.trauma = Math.max(this.trauma, CONFIG.fx.shakeSmash);
+            p.riding = true;
+            this.y = Math.max(this.y, h);
+            this.vy = 0;
+            this.grounded = true;
+          } else {
+            this.crash();
+            return;
+          }
+        }
+        if (p.riding) floor = Math.max(floor, h);
+      } else {
+        p.riding = false;
+      }
+      p.wasInZ = inZ;
+      p.wasInX = inX;
+    }
+    this.floor = floor;
+  }
+
+  private updateVertical(dt: number): void {
+    const j = CONFIG.jump;
+    const prevY = this.y;
+    this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+
+    if (this.grounded) {
+      if (this.y > this.floor + 0.05) {
+        // saiu de uma borda: começa a cair (ainda pode pular por um instante)
+        this.grounded = false;
+        this.vy = 0;
+      } else {
+        // acompanha o piso (sobe rampas)
+        this.y = this.floor;
+        this.vy = 0;
+        this.coyote = j.coyoteSeconds;
+      }
+    }
+
+    if (!this.grounded) {
+      this.coyote = Math.max(0, this.coyote - dt);
+      this.vy -= j.gravity * dt;
+      this.y += this.vy * dt;
+      if (this.y <= this.floor) {
+        const impact = -this.vy;
+        this.y = this.floor;
+        this.vy = 0;
+        this.grounded = true;
+        this.coyote = j.coyoteSeconds;
+        if (impact > 8) this.onLand(impact);
+      }
+    }
+
+    if (this.jumpBuffer > 0 && (this.grounded || this.coyote > 0)) {
+      this.jumpBuffer = 0;
+      this.coyote = 0;
+      this.grounded = false;
+      this.vy = j.velocity;
+      this.jumps += 1;
+      this.audio.jump();
+      this.puff(8, 0.5);
+    }
+
+    const instant = (this.y - prevY) / Math.max(dt, 1e-5);
+    this.visualVy += (instant - this.visualVy) * damp(14, dt);
+  }
+
+  private onLand(impact: number): void {
+    const strength = clamp(impact / 30, 0.2, 1);
+    this.trauma = Math.max(this.trauma, 0.12 + strength * 0.14);
+    this.audio.land(strength);
+    this.pad.rumble(0.25 * strength, 0.1, 60);
+    this.puff(Math.round(8 + strength * 10), strength);
+  }
+
+  /** Poeira no piso sob o pod (decolagem/pouso). */
+  private puff(count: number, strength: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (2 + Math.random() * 6) * (0.6 + strength);
+      const tone = 0.85 + Math.random() * 0.3;
+      this.fx.dust.emit({
+        x: this.x + Math.cos(a) * 1.2,
+        y: this.floor + 0.15,
+        z: Math.sin(a) * 2,
+        vx: Math.cos(a) * sp,
+        vy: 0.5 + Math.random() * 2,
+        vz: Math.sin(a) * sp * 0.5,
+        life: 0.3 + Math.random() * 0.3,
+        size: 0.8,
+        sizeEnd: 2.4 + strength * 1.6,
+        r: 0.72 * tone,
+        g: 0.36 * tone,
+        b: 0.16 * tone,
+        alpha: 0.28,
+        worldBound: 0.35,
+        drag: 1.5,
+      });
+    }
   }
 
   private awardNearMiss(count: number, side: number): void {
@@ -711,6 +979,7 @@ export class Game {
     if (!this.odActive) this.charge = Math.min(1, this.charge + CONFIG.overdrive.nearMissCharge * count);
 
     this.trauma = Math.max(this.trauma, CONFIG.fx.shakeNearMiss + (count - 1) * 0.12);
+    this.pad.rumble(0.2, 0.55, 90);
     this.audio.nearMiss(this.multiplier);
     if (this.multiplier > before) this.cb.onPopup(`COMBO x${this.multiplier}`, 'combo', 0);
     this.cb.onFlash('near');
@@ -742,16 +1011,18 @@ export class Game {
     this.score += bonus;
     this.smashes += 1;
     this.world.smashObstacle(o);
+    this.pad.rumble(0.5, 0.7, 120);
     this.audio.smash();
     this.trauma = Math.max(this.trauma, CONFIG.fx.shakeSmash);
     this.cb.onPopup(`SMASH +${Math.round(bonus)}`, 'smash', 0);
   }
 
-  private breakShield(o: Obstacle): void {
+  private breakShield(o?: Obstacle): void {
     this.shield = false;
     this.invuln = CONFIG.shield.invulnSeconds;
     this.pod.setShield(false);
-    this.world.smashObstacle(o);
+    if (o) this.world.smashObstacle(o);
+    this.pad.rumble(0.8, 0.8, 250);
     this.audio.shieldBreak();
     this.trauma = Math.max(this.trauma, CONFIG.fx.shakeShield);
     this.cb.onFlash('shield');
@@ -787,6 +1058,7 @@ export class Game {
       if (!p.active) continue;
       if (!(p.z > -2.6 && p.prevZ < 2.6)) continue;
       if (Math.abs(p.x - this.x) > radius) continue;
+      if (Math.abs(CONFIG.pod.hoverHeight + this.y - p.y) > hb.pickupHeight) continue;
 
       this.world.collectPickup(p);
       if (p.kind === 'ring') {
@@ -815,6 +1087,7 @@ export class Game {
     this.timeScale = CONFIG.fx.crashTimeScale;
     this.trauma = CONFIG.fx.shakeCrash;
     this.pod.explode(this.speed);
+    this.pad.rumble(1, 1, 550);
     this.audio.crash();
     this.cb.onFlash('crash');
     this.emitHud();
@@ -829,6 +1102,7 @@ export class Game {
       distance: Math.round(this.distance),
       seconds: this.elapsed,
       nearMisses: this.nearMisses,
+      hops: this.hops,
       rings: this.rings,
       smashes: this.smashes,
       bestMultiplier: this.bestMultiplier,
@@ -865,8 +1139,12 @@ export class Game {
       this.lookTarget.set(this.x, 1.2, -3);
       follow = 1.4;
     } else {
-      this.camTarget.set(this.x * cam.followX, cam.height - this.odBlend * 0.5, cam.distance - this.odBlend * 1.3);
-      this.lookTarget.set(this.x * 0.86, 1.5, -cam.lookAhead);
+      this.camTarget.set(
+        this.x * cam.followX,
+        cam.height - this.odBlend * 0.5 + this.y * 0.6,
+        cam.distance - this.odBlend * 1.3,
+      );
+      this.lookTarget.set(this.x * 0.86, 1.5 + this.y * 0.45, -cam.lookAhead);
       follow = cam.lag;
     }
 

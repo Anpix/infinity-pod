@@ -16,23 +16,35 @@ npm run preview  # serve o build
 
 ## Controles
 
-| Ação | Teclado | Toque |
-| --- | --- | --- |
-| Trocar de faixa | `←` `→` ou `A` `D` | deslizar para os lados / tocar na metade da tela |
-| Overdrive (barra ≥ 30%) | `Espaço`, `W` ou `↑` | deslizar para cima / tocar na barra |
-| Pausar | `P` ou `Esc` | botão de pausa |
-| Reiniciar no game over | `Espaço` ou `Enter` | botão |
-| Som | `M` | botão de som |
+| Ação | Teclado | Controle Xbox | Toque |
+| --- | --- | --- | --- |
+| Trocar de faixa | `←` `→` ou `A` `D` | D-pad, analógico esquerdo, `LB`/`RB` | deslizar para os lados / tocar na metade da tela |
+| Pular | `Espaço`, `W` ou `↑` | `A`, D-pad ↑ | deslizar para cima |
+| Descer rápido (no ar) | `↓` ou `S` | D-pad ↓ | deslizar para baixo |
+| Overdrive (barra ≥ 30%) | `Shift`, `E` ou `F` | `X`, `Y`, `RT`, `LT` | tocar na barra |
+| Pausar / continuar | `P` ou `Esc` | `Start` | botão de pausa |
+| Jogar / reiniciar | `Enter` / `Espaço` | `A` ou `Start` | botão |
+| Voltar ao menu | `Esc` (game over) | `B` | botão |
+| Som | `M` | — | botão de som |
+
+O controle usa a Gamepad API (mapeamento padrão) e vibra em batidas, near miss, turbo e pouso.
+Jogando só com o controle, o navegador pode manter o áudio mudo até o primeiro clique ou tecla.
 
 ## Mecânicas
 
-- **5 faixas**, colisão por faixa + profundidade (Z), sem engine de física.
+- **5 faixas**, colisão por faixa + profundidade (Z) + altura, sem engine de física.
+- **Código de cores**: âmbar (cercas baixas, destroços) dá para pular; rosa (barreiras altas) e rocha, só desviando.
+- **Plataformas elevadas**: ocupam uma faixa. Com rampa ciano, é só entrar de frente; sem rampa (frente vermelha),
+  só pulando de lado. Em cima há anéis e nenhum obstáculo; bater na lateral é colisão.
+- **Dificuldade**: a velocidade não tem teto prático (rampa infinita depois de 60 s), as ondas ficam mais
+  próximas, com menos faixas livres, ondas que obrigam a pular e plataformas dividindo a pista.
 - **Near miss ("tirando fina")**: passar na faixa vizinha de um obstáculo dá bônus, carrega o turbo e
   alimenta o combo. O multiplicador cresce com a cadeia: x2 com 1, x3 com 4, x4 com 9… até x9.
 - **Overdrive**: velocidade 1.5x, FOV abre, pontos em dobro e o pod atravessa quebrando obstáculos.
 - **Escudo defletor** (raro): absorve uma colisão e dá uma breve invencibilidade.
 - **Anéis de energia**: pontos e carga de turbo.
-- O gerador de ondas mantém sempre um caminho livre alcançável (1 a 2 faixas livres por onda).
+- O gerador de ondas mantém sempre um caminho alcançável: nas ondas normais há uma faixa totalmente livre;
+  nas ondas de pulo a faixa do caminho só tem obstáculo baixo, com folga extra antes e depois.
 
 ## Estrutura
 
@@ -44,14 +56,17 @@ npm run preview  # serve o build
 | `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
 | `src/audio.ts` | `SoundEngine`: motor contínuo e efeitos sintetizados |
 | `src/leaderboard.ts` | Ranking local com scores iniciais fictícios |
-| `src/game.ts` | Loop, máquina de estados, controles, câmera, colisão e pontuação |
+| `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
+| `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
 | `src/main.ts` | Bootstrap e ligação com o HUD/telas em HTML |
 
 ## Ajustes rápidos
 
 Quase tudo se calibra em `src/config.ts`:
 
-- `speed.start` / `speed.max` / `speed.rampSeconds`: curva de velocidade.
+- `speed.start` / `speed.max` / `speed.rampSeconds` / `speed.endless*`: curva de velocidade.
+- `jump.*`: altura e tempo de pulo. `platform.*`: tamanho e frequência das plataformas.
+- `overdrive.*Charge` / `passivePerSec`: quão rápido a barra de turbo enche.
 - `difficulty.rowGapStart` / `rowGapEnd`: espaçamento entre ondas (em segundos de viagem).
 - `hitbox.forgiveness`: abaixo de 1 perdoa raspões (0.85 = 15% mais generoso).
 - `fx.bloom`: desligue em máquinas fracas.

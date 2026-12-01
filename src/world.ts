@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CONFIG, clamp, laneToX, lerp } from './config';
+import { CONFIG, baseSpeedAt, clamp, laneToX, lerp } from './config';
 import { getGlowTexture, hdr, type Fx } from './particles';
 
 // ---------------------------------------------------------------------------
 // Tipos públicos
 // ---------------------------------------------------------------------------
 
-export type ObstacleKind = 'pillar' | 'debris' | 'barrier';
+export type ObstacleKind = 'pillar' | 'debris' | 'barrier' | 'fence';
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -20,8 +20,36 @@ export interface Obstacle {
   prevZ: number;
   halfWidth: number;
   halfDepth: number;
+  /** Altura do pod (acima do voo normal) a partir da qual ele passa por cima. Infinity = não dá para pular. */
+  jumpHeight: number;
   /** Já cruzou o Z do jogador (near-miss avaliado). */
   passed: boolean;
+}
+
+/** Trecho elevado da pista: ocupa uma faixa, pode ter rampa de acesso. */
+export interface Platform {
+  object: THREE.Group;
+  active: boolean;
+  lane: number;
+  x: number;
+  /** Z da borda de entrada (a que chega primeiro no jogador). */
+  zNear: number;
+  length: number;
+  hasRamp: boolean;
+  top: number;
+  // estado controlado pelo jogo (colisão/apoio)
+  riding: boolean;
+  wasInZ: boolean;
+  wasInX: boolean;
+}
+
+/** Altura do piso da plataforma no Z informado (0 fora dela; rampa sobe linearmente). */
+export function platformHeightAt(p: Platform, z: number): number {
+  const d = p.zNear - z;
+  if (d < 0 || d > p.length) return 0;
+  const ramp = CONFIG.platform.rampLength;
+  if (p.hasRamp && d < ramp) return (p.top * d) / ramp;
+  return p.top;
 }
 
 export type PickupKind = 'ring' | 'shield';
@@ -31,6 +59,8 @@ export interface Pickup {
   object: THREE.Group;
   active: boolean;
   x: number;
+  /** Altura base (anéis sobre plataformas/arcos de pulo ficam mais altos). */
+  y: number;
   z: number;
   prevZ: number;
   phase: number;
@@ -365,9 +395,24 @@ interface Arch {
 const STREAK_COUNT = 70;
 const RING_Y = 1.45;
 
+interface PlatformParts {
+  body: THREE.Mesh;
+  deck: THREE.Mesh;
+  deckTex: THREE.Texture;
+  ramp: THREE.Mesh;
+  front: THREE.Mesh;
+  decal: THREE.Mesh;
+  stripL: THREE.Mesh;
+  stripR: THREE.Mesh;
+}
+
+type LaneKind = 'low' | 'high';
+
 export class World {
   readonly obstacles: Obstacle[] = [];
   readonly pickups: Pickup[] = [];
+  readonly platforms: Platform[] = [];
+  private readonly platformParts: PlatformParts[] = [];
 
   private readonly scene: THREE.Scene;
   private readonly fx: Fx;
@@ -388,6 +433,9 @@ export class World {
   private readonly sheetMat: THREE.MeshBasicMaterial;
   private readonly postMat: THREE.MeshStandardMaterial;
   private readonly barrierGlowMat: THREE.MeshBasicMaterial;
+  private readonly fenceHazardMat: THREE.MeshBasicMaterial;
+  private readonly fenceSheetMat: THREE.MeshBasicMaterial;
+  private readonly fenceGlowMat: THREE.MeshBasicMaterial;
   private readonly emberMat: THREE.SpriteMaterial;
 
   private time = 0;
@@ -397,6 +445,11 @@ export class World {
   private pendingGap = 0;
   private shieldTimer: number = CONFIG.shield.firstAfter;
   private archCountdown = 260;
+  /** Plataformas ainda relevantes para o gerador (distância restante até o fim). */
+  private genPlatforms: { lane: number; spanLeft: number }[] = [];
+  private platformCooldown = 0;
+  private prevJumpRow = false;
+  private nextJumpRow = false;
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, fx: Fx) {
     this.scene = scene;
@@ -474,6 +527,12 @@ export class World {
     });
     this.postMat = new THREE.MeshStandardMaterial({ color: 0x24262d, metalness: 0.7, roughness: 0.45 });
     this.barrierGlowMat = new THREE.MeshBasicMaterial({ color: hdr(CONFIG.colors.barrier, 2.6) });
+    // cerca baixa (âmbar): mesma linguagem visual, mas dá para pular
+    this.fenceHazardMat = this.hazardMat.clone();
+    this.fenceHazardMat.color = hdr(CONFIG.colors.fence, 1.9);
+    this.fenceSheetMat = this.sheetMat.clone();
+    this.fenceSheetMat.color = hdr(CONFIG.colors.fence, 1.7);
+    this.fenceGlowMat = new THREE.MeshBasicMaterial({ color: hdr(CONFIG.colors.fence, 2.4) });
     this.emberMat = new THREE.SpriteMaterial({
       map: getGlowTexture(),
       color: hdr(0xff7a1e, 1.6),
@@ -663,7 +722,7 @@ export class World {
       const decal = this.makeDecal(this.hazardMat);
       decal.scale.set(4.6, 1, 4.6);
       group.add(decal);
-      this.addObstacle('pillar', group, 1.25, 1.2);
+      this.addObstacle('pillar', group, 1.25, 1.2, Infinity);
     }
 
     // --- destroços baixos ---
@@ -685,13 +744,13 @@ export class World {
         plate.rotateX((rng() - 0.5) * 1.4);
         plate.rotateZ((rng() - 0.5) * 1.4);
         plate.rotateY(rng() * 3);
-        plate.translate((rng() - 0.5) * 1.9, 0.35 + rng() * 0.9, (rng() - 0.5) * 1.3);
+        plate.translate((rng() - 0.5) * 1.9, 0.3 + rng() * 0.75, (rng() - 0.5) * 1.3);
         paintFlat(plate, i % 3 === 0 ? rust : metal, 0.3, rng);
         parts.push(plate);
       }
-      const spike = new THREE.ConeGeometry(0.16, 2.3, 5);
+      const spike = new THREE.ConeGeometry(0.16, 1.5, 5);
       spike.rotateZ((rng() - 0.5) * 0.9);
-      spike.translate((rng() - 0.5) * 1.2, 1.3, (rng() - 0.5) * 0.6);
+      spike.translate((rng() - 0.5) * 1.2, 0.95, (rng() - 0.5) * 0.6);
       paintFlat(spike, metal, 0.2, rng);
       parts.push(spike);
       debrisGeos.push(merge(parts));
@@ -702,45 +761,82 @@ export class World {
       mesh.rotation.y = (i * 1.7) % (Math.PI * 2);
       group.add(mesh);
       const ember = new THREE.Sprite(this.emberMat);
-      ember.position.set(0, 1.0, 0);
-      ember.scale.setScalar(2.6);
+      ember.position.set(0, 0.9, 0);
+      ember.scale.setScalar(2.2);
       ember.name = 'ember';
       group.add(ember);
       const decal = this.makeDecal(this.hazardMat);
       decal.scale.set(4.8, 1, 4.4);
       group.add(decal);
-      this.addObstacle('debris', group, 1.3, 1.15);
+      this.addObstacle('debris', group, 1.3, 1.15, 1.3);
     }
 
-    // --- barreiras de energia ---
-    const postGeo = new THREE.CylinderGeometry(0.2, 0.34, 4.8, 8);
-    postGeo.translate(0, 2.4, 0);
+    // --- barreiras de energia (altas, rosa: desviar) e cercas baixas (âmbar: pular) ---
     const capGeo = new THREE.OctahedronGeometry(0.34, 0);
-    const sheetGeo = new THREE.PlaneGeometry(1, 3.8);
-    sheetGeo.translate(0, 2.4, 0);
     const railGeo = new THREE.BoxGeometry(1, 0.1, 0.1);
-    for (let i = 0; i < 10; i++) {
-      const group = new THREE.Group();
-      const postL = new THREE.Mesh(postGeo, this.postMat);
-      const postR = new THREE.Mesh(postGeo, this.postMat);
-      const capL = new THREE.Mesh(capGeo, this.barrierGlowMat);
-      const capR = new THREE.Mesh(capGeo, this.barrierGlowMat);
-      const sheet = new THREE.Mesh(sheetGeo, this.sheetMat);
-      const railTop = new THREE.Mesh(railGeo, this.barrierGlowMat);
-      const railBottom = new THREE.Mesh(railGeo, this.barrierGlowMat);
-      postL.name = 'postL';
-      postR.name = 'postR';
-      capL.name = 'capL';
-      capR.name = 'capR';
-      sheet.name = 'sheet';
-      railTop.name = 'railTop';
-      railBottom.name = 'railBottom';
-      sheet.renderOrder = 12;
-      const decal = this.makeDecal(this.barrierHazardMat);
-      decal.name = 'decal';
-      group.add(postL, postR, capL, capR, sheet, railTop, railBottom, decal);
-      this.addObstacle('barrier', group, 1, 0.4);
+    const variants = [
+      {
+        kind: 'barrier' as const,
+        count: 10,
+        postH: 4.8,
+        sheetH: 3.8,
+        sheetY: 2.4,
+        capY: 5.05,
+        railTop: 4.3,
+        railBottom: 0.5,
+        jumpHeight: Infinity,
+        sheet: this.sheetMat,
+        glow: this.barrierGlowMat,
+        hazard: this.barrierHazardMat,
+      },
+      {
+        kind: 'fence' as const,
+        count: 12,
+        postH: 1.9,
+        sheetH: 1.25,
+        sheetY: 0.95,
+        capY: 2.1,
+        railTop: 1.6,
+        railBottom: 0.3,
+        jumpHeight: 1.2,
+        sheet: this.fenceSheetMat,
+        glow: this.fenceGlowMat,
+        hazard: this.fenceHazardMat,
+      },
+    ];
+    for (const v of variants) {
+      const postGeo = new THREE.CylinderGeometry(0.2, 0.34, v.postH, 8);
+      postGeo.translate(0, v.postH / 2, 0);
+      const sheetGeo = new THREE.PlaneGeometry(1, v.sheetH);
+      sheetGeo.translate(0, v.sheetY, 0);
+      for (let i = 0; i < v.count; i++) {
+        const group = new THREE.Group();
+        const postL = new THREE.Mesh(postGeo, this.postMat);
+        const postR = new THREE.Mesh(postGeo, this.postMat);
+        const capL = new THREE.Mesh(capGeo, v.glow);
+        const capR = new THREE.Mesh(capGeo, v.glow);
+        const sheet = new THREE.Mesh(sheetGeo, v.sheet);
+        const railTop = new THREE.Mesh(railGeo, v.glow);
+        const railBottom = new THREE.Mesh(railGeo, v.glow);
+        postL.name = 'postL';
+        postR.name = 'postR';
+        capL.name = 'capL';
+        capR.name = 'capR';
+        sheet.name = 'sheet';
+        railTop.name = 'railTop';
+        railBottom.name = 'railBottom';
+        capL.position.y = capR.position.y = v.capY;
+        railTop.position.y = v.railTop;
+        railBottom.position.y = v.railBottom;
+        sheet.renderOrder = 12;
+        const decal = this.makeDecal(v.hazard);
+        decal.name = 'decal';
+        group.add(postL, postR, capL, capR, sheet, railTop, railBottom, decal);
+        this.addObstacle(v.kind, group, 1, 0.4, v.jumpHeight);
+      }
     }
+
+    this.buildPlatforms();
 
     // --- anéis de energia ---
     const ringGeo = new THREE.TorusGeometry(0.78, 0.115, 8, 22);
@@ -797,7 +893,181 @@ export class World {
     }
   }
 
-  private addObstacle(kind: ObstacleKind, object: THREE.Group, halfWidth: number, halfDepth: number): void {
+  private buildPlatforms(): void {
+    const pf = CONFIG.platform;
+    const width = CONFIG.lanes.width - 0.3;
+    const half = width / 2;
+
+    // textura do deque: placas escuras + setas ciano apontando no sentido da corrida
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#241c1a';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#332823';
+    ctx.fillRect(4, 4, 120, 58);
+    ctx.fillRect(4, 68, 120, 56);
+    ctx.strokeStyle = '#6ff6ff';
+    ctx.lineWidth = 7;
+    ctx.lineJoin = 'miter';
+    for (const y of [50, 114]) {
+      ctx.beginPath();
+      ctx.moveTo(38, y);
+      ctx.lineTo(64, y - 30);
+      ctx.lineTo(90, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffb347';
+    ctx.fillRect(0, 0, 5, 128);
+    ctx.fillRect(123, 0, 5, 128);
+    const deckBase = new THREE.CanvasTexture(canvas);
+    deckBase.colorSpace = THREE.SRGBColorSpace;
+    deckBase.wrapT = THREE.RepeatWrapping;
+
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x4a2b20, flatShading: true });
+    const stripMat = new THREE.MeshBasicMaterial({ color: hdr(CONFIG.colors.cyan, 1.8) });
+    const frontMat = new THREE.MeshBasicMaterial({
+      map: this.barrierTex,
+      color: hdr(CONFIG.colors.hazard, 1.7),
+      transparent: true,
+      opacity: 0.95,
+    });
+    const rampTex = deckBase.clone();
+    rampTex.needsUpdate = true;
+    rampTex.repeat.set(1, 3);
+    const rampDeckMat = new THREE.MeshLambertMaterial({
+      map: rampTex,
+      emissive: 0xffffff,
+      emissiveMap: rampTex,
+      emissiveIntensity: 0.9,
+    });
+
+    const bodyGeo = new THREE.BoxGeometry(1, 1, 1);
+    bodyGeo.translate(0, 0.5, -0.5);
+    const deckGeo = new THREE.PlaneGeometry(1, 1);
+    deckGeo.rotateX(-Math.PI / 2);
+    deckGeo.translate(0, 0, -0.5);
+    const stripGeo = new THREE.BoxGeometry(0.1, 0.1, 1);
+    stripGeo.translate(0, 0, -0.5);
+    const frontGeo = new THREE.PlaneGeometry(width - 0.3, pf.height - 0.3);
+
+    // rampa: cunha com a ponta em z=0 subindo até o topo em z=-rampLength
+    const R = pf.rampLength;
+    const T = pf.height;
+    const rampGeo = new THREE.BufferGeometry();
+    // prettier-ignore
+    const pos = new Float32Array([
+      -half, 0, 0,   half, 0, 0,   half, T, -R,
+      -half, 0, 0,   half, T, -R,  -half, T, -R,
+      -half, 0, 0,  -half, T, -R,  -half, 0, -R,
+       half, 0, 0,   half, 0, -R,   half, T, -R,
+    ]);
+    // prettier-ignore
+    const uv = new Float32Array([
+      0, 0,  1, 0,  1, 1,
+      0, 0,  1, 1,  0, 1,
+      0, 0,  0, 0,  0, 0,
+      0, 0,  0, 0,  0, 0,
+    ]);
+    rampGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    rampGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    rampGeo.addGroup(0, 6, 0);
+    rampGeo.addGroup(6, 6, 1);
+    rampGeo.computeVertexNormals();
+
+    for (let i = 0; i < 6; i++) {
+      const group = new THREE.Group();
+      const deckTex = deckBase.clone();
+      deckTex.needsUpdate = true;
+      const deckMat = new THREE.MeshLambertMaterial({
+        map: deckTex,
+        emissive: 0xffffff,
+        emissiveMap: deckTex,
+        emissiveIntensity: 0.7,
+      });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      const deck = new THREE.Mesh(deckGeo, deckMat);
+      deck.position.y = pf.height + 0.02;
+      const ramp = new THREE.Mesh(rampGeo, [rampDeckMat, bodyMat]);
+      const front = new THREE.Mesh(frontGeo, frontMat);
+      front.position.set(0, pf.height / 2, 0.03);
+      const decal = this.makeDecal(this.hazardMat);
+      decal.scale.set(width + 1.6, 1, 4.2);
+      decal.position.z = 1.2;
+      const stripL = new THREE.Mesh(stripGeo, stripMat);
+      const stripR = new THREE.Mesh(stripGeo, stripMat);
+      stripL.position.set(-half, pf.height, 0);
+      stripR.position.set(half, pf.height, 0);
+      group.add(body, deck, ramp, front, decal, stripL, stripR);
+      group.visible = false;
+      this.scene.add(group);
+      this.platforms.push({
+        object: group,
+        active: false,
+        lane: 0,
+        x: 0,
+        zNear: 0,
+        length: 0,
+        hasRamp: true,
+        top: pf.height,
+        riding: false,
+        wasInZ: false,
+        wasInX: false,
+      });
+      this.platformParts.push({ body, deck, deckTex, ramp, front, decal, stripL, stripR });
+    }
+  }
+
+  private placePlatform(lane: number, zNear: number, length: number, hasRamp: boolean): boolean {
+    const index = this.platforms.findIndex((p) => !p.active);
+    if (index < 0) return false;
+    const pf = CONFIG.platform;
+    const p = this.platforms[index];
+    const parts = this.platformParts[index];
+    const width = CONFIG.lanes.width - 0.3;
+    p.active = true;
+    p.lane = lane;
+    p.x = laneToX(lane);
+    p.zNear = zNear;
+    p.length = length;
+    p.hasRamp = hasRamp;
+    p.riding = false;
+    p.wasInZ = false;
+    p.wasInX = false;
+    p.object.position.set(p.x, 0, zNear);
+    p.object.visible = true;
+
+    const bodyStart = hasRamp ? pf.rampLength : 0;
+    const bodyLen = length - bodyStart;
+    parts.body.position.z = -bodyStart;
+    parts.body.scale.set(width, pf.height, bodyLen);
+    parts.deck.position.z = -bodyStart;
+    parts.deck.scale.set(width, 1, bodyLen);
+    parts.deckTex.repeat.set(1, bodyLen / 5.5);
+    for (const strip of [parts.stripL, parts.stripR]) {
+      strip.position.z = -bodyStart;
+      strip.scale.z = bodyLen;
+    }
+    parts.ramp.visible = hasRamp;
+    parts.front.visible = !hasRamp;
+    parts.decal.visible = !hasRamp;
+
+    // anéis em cima: recompensa por subir
+    const from = bodyStart + 8;
+    const to = length - 10;
+    const n = Math.min(12, Math.floor((to - from) / 7));
+    for (let i = 0; i < n; i++) this.placePickup('ring', lane, zNear - from - i * 7, pf.height + RING_Y);
+    return true;
+  }
+
+  private addObstacle(
+    kind: ObstacleKind,
+    object: THREE.Group,
+    halfWidth: number,
+    halfDepth: number,
+    jumpHeight: number,
+  ): void {
     object.visible = false;
     this.scene.add(object);
     this.obstacles.push({
@@ -811,6 +1081,7 @@ export class World {
       prevZ: 0,
       halfWidth,
       halfDepth,
+      jumpHeight,
       passed: false,
     });
   }
@@ -818,7 +1089,7 @@ export class World {
   private addPickup(kind: PickupKind, object: THREE.Group): void {
     object.visible = false;
     this.scene.add(object);
-    this.pickups.push({ kind, object, active: false, x: 0, z: 0, prevZ: 0, phase: Math.random() * 6.28 });
+    this.pickups.push({ kind, object, active: false, x: 0, y: RING_Y, z: 0, prevZ: 0, phase: Math.random() * 6.28 });
   }
 
   // -------------------------------------------------------------------------
@@ -829,6 +1100,15 @@ export class World {
   reset(): void {
     for (const o of this.obstacles) this.release(o);
     for (const p of this.pickups) this.releasePickup(p);
+    for (const p of this.platforms) {
+      p.active = false;
+      p.riding = false;
+      p.object.visible = false;
+    }
+    this.genPlatforms = [];
+    this.platformCooldown = 0;
+    this.prevJumpRow = false;
+    this.nextJumpRow = false;
     this.elapsed = 0;
     this.pathLane = 0;
     this.pendingGap = this.computeGap();
@@ -853,14 +1133,22 @@ export class World {
     return t * t * (3 - 2 * t);
   }
 
-  private baseSpeed(): number {
-    const { start, max, rampSeconds } = CONFIG.speed;
-    return start + (max - start) * (1 - Math.exp(-this.elapsed / rampSeconds));
+  /** 0..1, segunda fase: depois da densidade máxima os padrões continuam piorando. */
+  private get late(): number {
+    const { fullSeconds, lateSeconds } = CONFIG.difficulty;
+    return clamp((this.elapsed - fullSeconds) / (lateSeconds - fullSeconds), 0, 1);
   }
 
-  private computeGap(): number {
-    const { rowGapStart, rowGapEnd } = CONFIG.difficulty;
-    const seconds = lerp(rowGapStart, rowGapEnd, this.difficulty) * (0.9 + Math.random() * 0.25);
+  private baseSpeed(): number {
+    return baseSpeedAt(this.elapsed);
+  }
+
+  /** Distância até a próxima onda. `roomy` = há uma onda de pulo em uma das pontas: precisa caber um pulo inteiro. */
+  private computeGap(roomy = false): number {
+    const { rowGapStart, rowGapEnd, rowGapLate, jumpRowGapMult, jumpRowGapMin } = CONFIG.difficulty;
+    const base = lerp(rowGapStart, rowGapEnd, this.difficulty) - this.late * (rowGapEnd - rowGapLate);
+    let seconds = base * (0.9 + Math.random() * 0.25);
+    if (roomy) seconds = Math.max(seconds * jumpRowGapMult, jumpRowGapMin);
     return this.baseSpeed() * seconds;
   }
 
@@ -891,7 +1179,7 @@ export class World {
     o.object.position.set(o.x, 0, z);
     o.object.visible = true;
 
-    if (kind === 'barrier') {
+    if (kind === 'barrier' || kind === 'fence') {
       const lanes = laneMax - laneMin + 1;
       const width = lanes * CONFIG.lanes.width - 0.7;
       const half = width / 2;
@@ -899,97 +1187,182 @@ export class World {
       const g = o.object;
       g.getObjectByName('postL')!.position.x = -half;
       g.getObjectByName('postR')!.position.x = half;
-      g.getObjectByName('capL')!.position.set(-half, 5.05, 0);
-      g.getObjectByName('capR')!.position.set(half, 5.05, 0);
+      g.getObjectByName('capL')!.position.x = -half;
+      g.getObjectByName('capR')!.position.x = half;
       g.getObjectByName('sheet')!.scale.x = width;
-      const top = g.getObjectByName('railTop')!;
-      top.scale.x = width;
-      top.position.y = 4.3;
-      const bottom = g.getObjectByName('railBottom')!;
-      bottom.scale.x = width;
-      bottom.position.y = 0.5;
+      g.getObjectByName('railTop')!.scale.x = width;
+      g.getObjectByName('railBottom')!.scale.x = width;
       g.getObjectByName('decal')!.scale.set(width + 2.2, 1, 3.6);
     }
   }
 
-  private placePickup(kind: PickupKind, lane: number, z: number): void {
+  private placePickup(kind: PickupKind, lane: number, z: number, y: number = RING_Y): void {
     const p = this.acquirePickup(kind);
     if (!p) return;
     p.active = true;
     p.x = laneToX(lane);
+    p.y = kind === 'ring' ? y : y + 0.15;
     p.z = z;
     p.prevZ = z;
-    p.object.position.set(p.x, kind === 'ring' ? RING_Y : RING_Y + 0.1, z);
+    p.object.position.set(p.x, p.y, z);
     p.object.scale.setScalar(1);
     p.object.visible = true;
   }
 
-  private spawnRow(z: number, gapAfter: number, hasShield: boolean): void {
+  /** Decide se a próxima onda obriga a pular (nunca duas seguidas, nunca na janela inicial). */
+  private rollJumpRow(): boolean {
+    if (this.elapsed < CONFIG.difficulty.graceSeconds || this.prevJumpRow || this.nextJumpRow) return false;
+    return Math.random() < 0.04 + this.difficulty * 0.13 + this.late * 0.13;
+  }
+
+  /**
+   * Gera uma onda em `z`. Garantias de justiça:
+   * - onda normal: a faixa do caminho (`pathLane`) fica totalmente livre;
+   * - onda de pulo: a faixa do caminho só tem obstáculo baixo (pulável) e a onda seguinte nunca é de pulo;
+   * - o caminho anda no máximo 2 faixas por onda e nunca atravessa uma plataforma;
+   * - plataformas só nascem nas faixas ±2 e ±1 (nesta última a faixa de fora vira corredor sem obstáculo alto).
+   */
+  private spawnRow(z: number, gapBefore: number, gapAfter: number, jumpRow: boolean, hasShield: boolean): void {
     const d = this.difficulty;
+    const late = this.late;
+    const pf = CONFIG.platform;
     const grace = this.elapsed < CONFIG.difficulty.graceSeconds;
     const lanes = CONFIG.lanes.indices;
-    const randLane = (): number => lanes[Math.floor(Math.random() * lanes.length)];
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 
-    // caminho garantido: anda no máximo 1 (início) ou 2 faixas entre ondas
-    const maxStep = grace ? 1 : 2;
-    let step = Math.round((Math.random() * 2 - 1) * maxStep);
-    if (Math.random() < 0.22) step = 0;
-    this.pathLane = clamp(this.pathLane + step, CONFIG.lanes.min, CONFIG.lanes.max);
+    // --- plataformas em andamento: faixa bloqueada, corredor externo e zona de pouso ---
+    const platLane = new Set<number>();
+    const corridor = new Set<number>();
+    const keepClear = new Set<number>();
+    const landing = Math.max(pf.landingClear, this.baseSpeed() * 0.55);
+    for (let i = this.genPlatforms.length - 1; i >= 0; i--) {
+      const g = this.genPlatforms[i];
+      g.spanLeft -= gapBefore;
+      if (g.spanLeft > -6) {
+        platLane.add(g.lane);
+        if (Math.abs(g.lane) === 1) corridor.add(g.lane * 2);
+      } else if (g.spanLeft > -6 - landing) {
+        // zona de pouso: a faixa da plataforma e o corredor externo seguem sem obstáculos
+        keepClear.add(g.lane);
+        if (Math.abs(g.lane) === 1) keepClear.add(g.lane * 2);
+      } else {
+        this.genPlatforms.splice(i, 1);
+      }
+    }
+    this.platformCooldown -= gapBefore;
 
-    const free = new Set<number>([this.pathLane]);
-    const minFree = grace || d < 0.3 ? 2 : Math.random() < 0.7 - d * 0.4 ? 2 : 1;
-    while (free.size < minFree) free.add(randLane());
-
-    const candidates = lanes.filter((l) => !free.has(l));
-    let count = grace ? 1 : 1 + Math.floor(Math.random() * (1.25 + d * 3));
-    count = Math.min(count, candidates.length);
-
-    const blocked = new Set<number>();
-
-    // barreira de energia: 2-3 faixas contíguas
-    if (!grace && count >= 2 && Math.random() < 0.16 + d * 0.26) {
-      const runs: number[][] = [];
-      let run: number[] = [];
-      for (const l of candidates) {
-        if (run.length === 0 || l === run[run.length - 1] + 1) run.push(l);
-        else {
-          if (run.length >= 2) runs.push(run);
-          run = [l];
+    // --- nova plataforma (decidida antes dos obstáculos: a entrada fica limpa) ---
+    let newPlat: number | null = null;
+    if (!grace && this.elapsed >= pf.firstAfter && this.platformCooldown <= 0 && this.genPlatforms.length < 2) {
+      const options = [-2, 2, -1, 1].filter((l) => {
+        if (l === this.pathLane || platLane.has(l) || corridor.has(l) || keepClear.has(l)) return false;
+        if (Math.abs(l) === 1) {
+          // divide a pista: só se o caminho garantido estiver do lado de dentro e não houver outra ativa
+          if (this.genPlatforms.length > 0 || this.pathLane * l > 0) return false;
+        }
+        return true;
+      });
+      if (options.length > 0 && Math.random() < 0.6) {
+        const lane = pick(options);
+        const length = Math.round(lerp(pf.minLength, pf.maxLength, Math.random()));
+        const hasRamp = Math.random() < pf.rampChance - late * 0.2;
+        const lead = 12;
+        if (this.placePlatform(lane, z - lead, length, hasRamp)) {
+          newPlat = lane;
+          this.genPlatforms.push({ lane, spanLeft: lead + length });
+          keepClear.add(lane);
+          if (Math.abs(lane) === 1) corridor.add(lane * 2);
+          this.platformCooldown = length + lerp(pf.cooldownMax, pf.cooldownMin, d) * (0.7 + Math.random() * 0.6);
         }
       }
-      if (run.length >= 2) runs.push(run);
-      if (runs.length > 0) {
-        const pick = runs[Math.floor(Math.random() * runs.length)];
-        const len = Math.min(pick.length, count, Math.random() < 0.5 ? 2 : 3);
-        const start = Math.floor(Math.random() * (pick.length - len + 1));
-        const laneMin = pick[start];
-        const laneMax = pick[start + len - 1];
-        this.placeObstacle('barrier', laneMin, laneMax, z);
-        for (let l = laneMin; l <= laneMax; l++) blocked.add(l);
+    }
+
+    // --- caminho garantido ---
+    const allowed = lanes.filter((l) => !platLane.has(l) && !corridor.has(l));
+    if (!allowed.includes(this.pathLane)) {
+      this.pathLane = allowed.reduce((a, b) => (Math.abs(b - this.pathLane) < Math.abs(a - this.pathLane) ? b : a));
+    }
+    const maxStep = grace ? 1 : 2;
+    const steps = allowed.filter((l) => Math.abs(l - this.pathLane) <= maxStep && l !== newPlat);
+    if (steps.length > 0 && Math.random() > 0.2) this.pathLane = pick(steps);
+
+    // --- conteúdo da onda ---
+    const kinds = new Map<number, LaneKind>();
+    const placeable = lanes.filter((l) => !platLane.has(l) && !keepClear.has(l));
+
+    if (jumpRow) {
+      const highChance = 0.18 + late * 0.27;
+      for (const l of placeable) {
+        const mustStayLow = l === this.pathLane || corridor.has(l);
+        kinds.set(l, !mustStayLow && Math.random() < highChance ? 'high' : 'low');
       }
+    } else {
+      const free = new Set<number>([this.pathLane]);
+      const pool = placeable.filter((l) => !corridor.has(l));
+      const wantFree = grace || d < 0.3 ? 2 : Math.random() < 0.62 - d * 0.32 - late * 0.22 ? 2 : 1;
+      const minFree = Math.min(wantFree, pool.length);
+      let guard = 0;
+      while (free.size < minFree && guard++ < 20) free.add(pick(pool));
+
+      const candidates = pool.filter((l) => !free.has(l)).sort(() => Math.random() - 0.5);
+      let count = grace ? 1 : 1 + Math.floor(Math.random() * (1.3 + d * 2.7 + late * 1.2));
+      count = Math.min(count, candidates.length);
+      const lowChance = grace ? 0.25 : 0.34;
+      for (let i = 0; i < count; i++) kinds.set(candidates[i], Math.random() < lowChance ? 'low' : 'high');
+    }
+    // --- transforma faixas contíguas do mesmo tipo em obstáculos ---
+    let i = 0;
+    while (i < lanes.length) {
+      const kind = kinds.get(lanes[i]);
+      if (!kind) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < lanes.length && kinds.get(lanes[j + 1]) === kind) j++;
+      const from = lanes[i];
+      const to = lanes[j];
+      const run = j - i + 1;
+
+      if (kind === 'low') {
+        if (run >= 2 || Math.random() < 0.3) this.placeObstacle('fence', from, to, z);
+        else this.placeObstacle('debris', from, from, z);
+      } else {
+        let start = from;
+        if (run >= 2 && !grace && Math.random() < 0.3 + d * 0.3) {
+          const len = Math.min(run, Math.random() < 0.5 ? 2 : 3);
+          this.placeObstacle('barrier', from, from + len - 1, z);
+          start = from + len;
+        }
+        for (let l = start; l <= to; l++) this.placeObstacle('pillar', l, l, z);
+      }
+      i = j + 1;
     }
 
-    // pilares e destroços nas faixas restantes
-    const rest = candidates.filter((l) => !blocked.has(l)).sort(() => Math.random() - 0.5);
-    for (const lane of rest) {
-      if (blocked.size >= count) break;
-      this.placeObstacle(Math.random() < 0.58 ? 'pillar' : 'debris', lane, lane, z);
-      blocked.add(lane);
+    // --- coletáveis ---
+    const ringLanes = allowed.filter((l) => l !== newPlat);
+    if (jumpRow) {
+      // arco de anéis por cima da cerca, na faixa do caminho
+      const span = this.baseSpeed() * 0.11;
+      for (let k = -2; k <= 2; k++) {
+        const arc = 1 - (k / 2) * (k / 2);
+        this.placePickup('ring', this.pathLane, z + k * span, RING_Y + arc * 2.5);
+      }
+    } else if (!grace && Math.random() < 0.28) {
+      // anel "no fio da navalha": na faixa livre, alinhado com a onda
+      this.placePickup('ring', this.pathLane, z);
     }
-
-    // anel "no fio da navalha": na faixa livre, alinhado com a onda
-    if (!grace && Math.random() < 0.28) this.placePickup('ring', this.pathLane, z);
 
     // conteúdo do intervalo até a próxima onda
     const mid = z - gapAfter * 0.5;
-    if (this.shieldTimer <= 0 && !hasShield) {
-      this.placePickup('shield', randLane(), mid);
+    if (this.shieldTimer <= 0 && !hasShield && ringLanes.length > 0) {
+      this.placePickup('shield', pick(ringLanes), mid);
       this.shieldTimer = lerp(CONFIG.shield.intervalMin, CONFIG.shield.intervalMax, Math.random());
-    } else if (Math.random() < 0.72) {
-      const lane = Math.random() < 0.6 ? this.pathLane : randLane();
+    } else if (ringLanes.length > 0 && Math.random() < 0.72) {
+      const lane = ringLanes.includes(this.pathLane) && Math.random() < 0.6 ? this.pathLane : pick(ringLanes);
       const n = 3 + Math.floor(Math.random() * 3);
       const spacing = Math.min(6, (gapAfter * 0.6) / n);
-      for (let i = 0; i < n; i++) this.placePickup('ring', lane, mid + (i - (n - 1) / 2) * spacing);
+      for (let k = 0; k < n; k++) this.placePickup('ring', lane, mid + (k - (n - 1) / 2) * spacing);
     }
   }
 
@@ -1000,7 +1373,8 @@ export class World {
   /** Quebra um obstáculo (turbo / escudo) com partículas. */
   smashObstacle(o: Obstacle): void {
     if (!o.active) return;
-    const energy = o.kind === 'barrier';
+    const energy = o.kind === 'barrier' || o.kind === 'fence';
+    const amber = o.kind === 'fence';
     const spread = o.halfWidth;
     const n = energy ? 46 : 34;
     for (let i = 0; i < n; i++) {
@@ -1017,8 +1391,8 @@ export class World {
           life: 0.35 + Math.random() * 0.5,
           size: 0.5 + Math.random() * 0.6,
           r: 3,
-          g: 0.4,
-          b: 1.4,
+          g: amber ? 1.9 : 0.4,
+          b: amber ? 0.3 : 1.4,
           gravity: 10,
           worldBound: 0.6,
         });
@@ -1165,6 +1539,8 @@ export class World {
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
     this.hazardMat.opacity = 0.7 + pulse * 0.3;
     this.barrierHazardMat.opacity = 0.7 + pulse * 0.3;
+    this.fenceHazardMat.opacity = 0.7 + pulse * 0.3;
+    this.fenceSheetMat.opacity = 0.75 + 0.2 * Math.sin(this.time * 23) * Math.sin(this.time * 5.3);
     this.sheetMat.opacity = 0.7 + 0.25 * Math.sin(this.time * 31) * Math.sin(this.time * 7.7);
 
     // obstáculos
@@ -1179,8 +1555,21 @@ export class World {
       o.object.position.z = o.z;
       if (o.kind === 'debris') {
         const ember = o.object.getObjectByName('ember');
-        if (ember) ember.scale.setScalar(2.2 + Math.random() * 1.1);
+        if (ember) ember.scale.setScalar(1.9 + Math.random() * 0.9);
       }
+    }
+
+    // plataformas elevadas
+    for (const p of this.platforms) {
+      if (!p.active) continue;
+      p.zNear += dz;
+      if (p.zNear - p.length > CONFIG.world.despawnZ) {
+        p.active = false;
+        p.riding = false;
+        p.object.visible = false;
+        continue;
+      }
+      p.object.position.z = p.zNear;
     }
 
     // coletáveis
@@ -1195,11 +1584,11 @@ export class World {
       p.object.position.z = p.z;
       if (p.kind === 'ring') {
         p.object.rotation.y = this.time * 3.2 + p.phase;
-        p.object.position.y = RING_Y + Math.sin(this.time * 3 + p.phase) * 0.12;
+        p.object.position.y = p.y + Math.sin(this.time * 3 + p.phase) * 0.12;
       } else {
         p.object.rotation.y = this.time * 1.6;
         p.object.rotation.x = this.time * 0.9;
-        p.object.position.y = RING_Y + 0.15 + Math.sin(this.time * 2.4) * 0.25;
+        p.object.position.y = p.y + Math.sin(this.time * 2.4) * 0.25;
       }
     }
 
@@ -1210,9 +1599,16 @@ export class World {
       this.rowZ += dz;
       let guard = 0;
       while (this.rowZ - this.pendingGap >= -CONFIG.world.spawnZ && guard++ < 40) {
-        const z = this.rowZ - this.pendingGap;
-        const gapAfter = this.computeGap();
-        this.spawnRow(z, gapAfter, f.hasShield);
+        const gapBefore = this.pendingGap;
+        const z = this.rowZ - gapBefore;
+        // a onda de pulo é sorteada com uma de antecedência: ganha folga antes e depois
+        const jumpRow = this.nextJumpRow;
+        this.nextJumpRow = false;
+        this.prevJumpRow = jumpRow;
+        this.nextJumpRow = this.rollJumpRow();
+        const roomy = jumpRow || this.nextJumpRow;
+        const gapAfter = this.computeGap(roomy);
+        this.spawnRow(z, gapBefore, gapAfter, jumpRow, f.hasShield);
         this.rowZ = z;
         this.pendingGap = gapAfter;
       }

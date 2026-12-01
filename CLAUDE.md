@@ -15,6 +15,10 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio). Ver `README.md` 
 3. `deltaTime` sempre limitado a `CONFIG.maxDelta` (0.05 s) para não haver salto de física ao trocar de aba.
 4. Números de balanceamento ficam em `src/config.ts`, não espalhados pelo código.
 5. Sem backend: o ranking é `localStorage` atrás da interface `LeaderboardBackend`.
+6. Justiça do gerador de ondas (`World.spawnRow`): a faixa do caminho (`pathLane`) fica livre nas ondas normais e só
+   com obstáculo baixo nas ondas de pulo; ondas de pulo nunca são consecutivas e têm folga de um pulo inteiro antes
+   e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.
+7. Código de cores dos obstáculos: âmbar = pulável, rosa/rocha = desviar, ciano = seguro/benefício.
 
 ## Testes manuais
 
