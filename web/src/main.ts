@@ -2,7 +2,15 @@ import './style.css';
 import { CONFIG } from './config';
 import { SoundEngine } from './audio';
 import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
-import { AuthRequiredError, LoginError, leaderboard, sanitizeName, type NewScore, type ScoreEntry } from './leaderboard';
+import {
+  AuthRequiredError,
+  LoginError,
+  leaderboard,
+  sanitizeName,
+  type NewScore,
+  type ScoreEntry,
+  type Session,
+} from './leaderboard';
 import { POD_VARIANTS } from './pods';
 import { BIOMES, BIOME_IDS } from './biomes';
 
@@ -45,6 +53,11 @@ const btnAgain = el<HTMLButtonElement>('btn-again');
 const btnMenu = el<HTMLButtonElement>('btn-menu');
 const sessionBar = el('session-bar');
 const btnLogout = el<HTMLButtonElement>('btn-logout');
+const menuLogin = el('menu-login');
+const menuAuthForm = el<HTMLFormElement>('menu-auth');
+const menuPass = el<HTMLInputElement>('menu-pass');
+const menuAuthError = el('menu-auth-error');
+const btnMenuLogin = el<HTMLButtonElement>('btn-menu-login');
 const authForm = el<HTMLFormElement>('over-auth');
 const authName = el<HTMLInputElement>('auth-name');
 const authPass = el<HTMLInputElement>('auth-pass');
@@ -289,6 +302,11 @@ function syncSessionUi(): void {
   if (session) pilotInput.value = session.name;
   pilotInput.readOnly = !!session;
   sessionBar.classList.toggle('hidden', !session);
+  menuLogin.classList.toggle('hidden', !!session);
+  if (session) {
+    menuPass.value = '';
+    menuAuthError.textContent = '';
+  }
 }
 
 function hideAuthForm(): void {
@@ -305,7 +323,7 @@ function askLogin(score: NewScore): void {
 }
 
 function loginMessage(err: unknown): string {
-  if (!(err instanceof LoginError)) return 'Não foi possível salvar agora. Tente de novo.';
+  if (!(err instanceof LoginError)) return 'Não foi possível entrar agora. Tente de novo.';
   switch (err.reason) {
     case 'invalid':
       return `Informe o nick e uma senha de ${CONFIG.leaderboard.minPasswordLength} a ${CONFIG.leaderboard.maxPasswordLength} caracteres.`;
@@ -314,8 +332,36 @@ function loginMessage(err: unknown): string {
     case 'rate-limited':
       return 'Muitas tentativas. Espere um minuto e tente de novo.';
     case 'offline':
-      return 'Ranking online indisponível. A pontuação não foi salva.';
+      return 'Ranking online indisponível. Tente de novo em instantes.';
   }
+}
+
+async function tryLogin(name: string, password: string, errorEl: HTMLElement, button: HTMLButtonElement): Promise<Session | null> {
+  const { minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
+  if (!name.trim() || password.length < minPasswordLength || password.length > maxPasswordLength) {
+    errorEl.textContent = loginMessage(new LoginError('invalid'));
+    return null;
+  }
+  if (authBusy) return null;
+  authBusy = true;
+  button.disabled = true;
+  errorEl.textContent = '';
+  try {
+    const { session, created } = await leaderboard.login(name, password);
+    syncSessionUi();
+    showToast(created ? `Piloto ${session.name} registrado` : `Bem-vindo de volta, ${session.name}`);
+    return session;
+  } catch (err) {
+    errorEl.textContent = loginMessage(err);
+    return null;
+  } finally {
+    authBusy = false;
+    button.disabled = false;
+  }
+}
+
+async function onMenuLogin(): Promise<void> {
+  if (await tryLogin(pilotInput.value, menuPass.value, menuAuthError, btnMenuLogin)) menuPass.blur();
 }
 
 async function submitAndShow(score: NewScore): Promise<void> {
@@ -326,33 +372,19 @@ async function submitAndShow(score: NewScore): Promise<void> {
 
 async function onAuthSubmit(): Promise<void> {
   const score = pendingScore;
-  if (!score || authBusy) return;
-  const name = authName.value.trim();
-  const password = authPass.value;
-  const { minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
-  if (!name || password.length < minPasswordLength || password.length > maxPasswordLength) {
-    authError.textContent = loginMessage(new LoginError('invalid'));
-    return;
-  }
-  authBusy = true;
-  btnAuth.disabled = true;
-  authError.textContent = '';
+  if (!score) return;
+  const session = await tryLogin(authName.value, authPass.value, authError, btnAuth);
+  if (!session) return;
+  if (pendingScore === score) hideAuthForm();
+  authPass.value = '';
   try {
-    const { session, created } = await leaderboard.login(name, password);
-    syncSessionUi();
-    if (pendingScore === score) hideAuthForm();
-    authPass.value = '';
-    showToast(created ? `Piloto ${session.name} registrado` : `Bem-vindo de volta, ${session.name}`);
     await submitAndShow({ ...score, name: session.name });
   } catch (err) {
     if (err instanceof AuthRequiredError) {
       syncSessionUi();
       askLogin(score);
     }
-    authError.textContent = loginMessage(err);
-  } finally {
-    authBusy = false;
-    btnAuth.disabled = false;
+    authError.textContent = 'Não foi possível salvar a pontuação. Entre de novo.';
   }
 }
 
@@ -504,6 +536,10 @@ function boot(): void {
   authForm.addEventListener('submit', (e) => {
     e.preventDefault();
     void onAuthSubmit();
+  });
+  menuAuthForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void onMenuLogin();
   });
 
   startRun = (): void => {

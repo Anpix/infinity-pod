@@ -871,6 +871,7 @@ input {
 }
 
 #pilot,
+#menu-pass,
 .auth-form input {
   height: 50px;
   padding: 0 14px;
@@ -888,12 +889,14 @@ input {
 }
 
 #pilot:focus,
+#menu-pass:focus,
 .auth-form input:focus {
   border-color: var(--cyan);
   box-shadow: 0 0 0 3px rgba(61, 242, 255, 0.18);
 }
 
-#pilot::placeholder {
+#pilot::placeholder,
+#menu-pass::placeholder {
   color: rgba(255, 233, 207, 0.3);
 }
 
@@ -902,9 +905,27 @@ input {
   color: var(--text);
 }
 
+#menu-pass,
 .auth-form input[type='password'] {
   text-transform: none;
   letter-spacing: 0.2em;
+}
+
+#menu-pass::placeholder {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.menu-login {
+  margin-top: -4px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+#start-form .menu-login .btn {
+  flex: 0 0 auto;
+  width: auto;
 }
 
 .session-bar {
