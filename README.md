@@ -1,82 +1,23 @@
 # Infinity Pod
 
-Corrida infinita 3D de podracer em um cânion desértico. Vite + TypeScript + Three.js + Web Audio API.
+Corrida infinita 3D de podracer. O repositório é dividido em duas partes:
 
-**Zero assets externos**: modelos, texturas e sons são 100% procedurais (gerados em código).
-O ranking é local (`localStorage`), sem backend.
+| Pasta | O que é |
+| --- | --- |
+| [`web/`](web/README.md) | O jogo: Vite + TypeScript + Three.js + Web Audio. Build estático em `web/dist/`. |
+| [`api/`](api/README.md) | Backend (ainda vazio). Hoje o jogo roda 100% no navegador, com ranking em `localStorage`. |
+| `docs/` | Material do evento: guias, acesso e apresentação. |
 
-## Rodar
+Na raiz ficam só as coisas compartilhadas: `.gitignore`, `CLAUDE.md`, `.claude/` e `docs/`.
+
+## Rodar o jogo
 
 ```bash
+cd web
 npm install
 npm run dev      # http://localhost:5173
-npm run build    # checagem de tipos + bundle em dist/
-npm run preview  # serve o build
+npm run build    # checagem de tipos + bundle em web/dist/
+npm run deploy   # build + envio de web/dist/ para o servidor
 ```
 
-## Controles
-
-| Ação | Teclado | Controle Xbox | Toque |
-| --- | --- | --- | --- |
-| Trocar de faixa | `←` `→` ou `A` `D` | D-pad, analógico esquerdo, `LB`/`RB` | deslizar para os lados / tocar na metade da tela |
-| Pular | `Espaço`, `W` ou `↑` | `A`, D-pad ↑ | deslizar para cima |
-| Descer rápido (no ar) | `↓` ou `S` | D-pad ↓ | deslizar para baixo |
-| Overdrive (barra ≥ 30%) | `Shift`, `E` ou `F` | `X`, `Y`, `RT`, `LT` | tocar na barra |
-| Pausar / continuar | `P` ou `Esc` | `Start` | botão de pausa |
-| Jogar / reiniciar | `Enter` / `Espaço` | `A` ou `Start` | botão |
-| Voltar ao menu | `Esc` (game over) | `B` | botão |
-| Som | `M` | — | botão de som |
-
-O controle usa a Gamepad API (mapeamento padrão) e vibra em batidas, near miss, turbo e pouso.
-Jogando só com o controle, o navegador pode manter o áudio mudo até o primeiro clique ou tecla.
-
-## Mecânicas
-
-- **5 faixas**, colisão por faixa + profundidade (Z) + altura, sem engine de física.
-- **Código de cores**: âmbar (cercas baixas, destroços) dá para pular; rosa (barreiras altas) e rocha, só desviando.
-- **Plataformas elevadas**: ocupam uma faixa. Com rampa ciano, é só entrar de frente; sem rampa (frente vermelha),
-  só pulando de lado. Em cima há anéis e nenhum obstáculo; bater na lateral é colisão.
-- **Dificuldade**: a velocidade não tem teto prático (rampa infinita depois de 60 s), as ondas ficam mais
-  próximas, com menos faixas livres, ondas que obrigam a pular e plataformas dividindo a pista.
-- **Cenários**: a corrida começa sempre no cânion e troca de bioma a cada 30 s (deserto de lama rachada,
-  floresta de sequoias, Lua, lava, interior de nave, neve; o cânion pode voltar). A troca é espacial: o novo
-  cenário nasce no fundo, dentro da neblina, e a fronteira vem até o pod. A cada 90 s alterna dia e noite,
-  com céu, neblina e luzes próprios por bioma.
-- **Near miss ("tirando fina")**: passar na faixa vizinha de um obstáculo dá bônus, carrega o turbo e
-  alimenta o combo. O multiplicador cresce com a cadeia: x2 com 1, x3 com 4, x4 com 9… até x9.
-- **Overdrive**: velocidade 1.5x, FOV abre, pontos em dobro e o pod atravessa quebrando obstáculos.
-- **Escudo defletor** (raro): absorve uma colisão e dá uma breve invencibilidade.
-- **Anéis de energia**: pontos e carga de turbo.
-- O gerador de ondas mantém sempre um caminho alcançável: nas ondas normais há uma faixa totalmente livre;
-  nas ondas de pulo a faixa do caminho só tem obstáculo baixo, com folga extra antes e depois.
-
-## Estrutura
-
-| Arquivo | Responsabilidade |
-| --- | --- |
-| `src/config.ts` | Todo o balanceamento: velocidades, dificuldade, pontuação, hitbox, câmera, cores |
-| `src/podracer.ts` | Modelo procedural do pod, animações, chamas, escudo, explosão |
-| `src/world.ts` | Céu, chão (textura em canvas), paredes, arcos, obstáculos, coletáveis, gerador de ondas |
-| `src/biomes.ts` | Biomas: paletas de dia/noite, textura do chão, cenário lateral e pano de fundo de cada um |
-| `src/procgen.ts` | Helpers procedurais compartilhados (RNG com semente, deslocamento, pintura, merge) |
-| `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
-| `src/audio.ts` | `SoundEngine`: motor contínuo e efeitos sintetizados |
-| `src/leaderboard.ts` | Ranking local com scores iniciais fictícios |
-| `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
-| `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
-| `src/main.ts` | Bootstrap e ligação com o HUD/telas em HTML |
-
-## Ajustes rápidos
-
-Quase tudo se calibra em `src/config.ts`:
-
-- `speed.start` / `speed.max` / `speed.rampSeconds` / `speed.endless*`: curva de velocidade.
-- `jump.*`: altura e tempo de pulo. `platform.*`: tamanho e frequência das plataformas.
-- `overdrive.*Charge` / `passivePerSec`: quão rápido a barra de turbo enche.
-- `difficulty.rowGapStart` / `rowGapEnd`: espaçamento entre ondas (em segundos de viagem).
-- `hitbox.forgiveness`: abaixo de 1 perdoa raspões (0.85 = 15% mais generoso).
-- `biome.seconds` / `biome.dayNightSeconds`: ritmo da troca de cenário e do ciclo dia/noite.
-- `fx.bloom`: desligue em máquinas fracas.
-
-O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`); para um ranking online basta
-implementar `top()` e `submit()` e trocar a instância `backend`.
+Controles, mecânicas e estrutura do código estão em [`web/README.md`](web/README.md).
