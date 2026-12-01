@@ -2,7 +2,7 @@ import './style.css';
 import { CONFIG } from './config';
 import { SoundEngine } from './audio';
 import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
-import { leaderboard, sanitizeName, type ScoreEntry } from './leaderboard';
+import { AuthRequiredError, LoginError, leaderboard, sanitizeName, type NewScore, type ScoreEntry } from './leaderboard';
 import { POD_VARIANTS } from './pods';
 import { BIOMES, BIOME_IDS } from './biomes';
 
@@ -43,6 +43,13 @@ const btnResume = el<HTMLButtonElement>('btn-resume');
 const btnQuit = el<HTMLButtonElement>('btn-quit');
 const btnAgain = el<HTMLButtonElement>('btn-again');
 const btnMenu = el<HTMLButtonElement>('btn-menu');
+const sessionBar = el('session-bar');
+const btnLogout = el<HTMLButtonElement>('btn-logout');
+const authForm = el<HTMLFormElement>('over-auth');
+const authName = el<HTMLInputElement>('auth-name');
+const authPass = el<HTMLInputElement>('auth-pass');
+const authError = el('auth-error');
+const btnAuth = el<HTMLButtonElement>('btn-auth');
 
 const menuBoard = el('menu-board');
 const overBoard = el('over-board');
@@ -267,6 +274,86 @@ function onStateChange(state: GameState, previous: GameState): void {
     void refreshMenuBoard();
   }
   if (state === 'PAUSED') btnResume.focus({ preventScroll: true });
+  if (state !== 'GAMEOVER') hideAuthForm();
+}
+
+// ---------------------------------------------------------------------------
+// Sessão do piloto (nick + senha)
+// ---------------------------------------------------------------------------
+
+let pendingScore: NewScore | null = null;
+let authBusy = false;
+
+function syncSessionUi(): void {
+  const session = leaderboard.getSession();
+  if (session) pilotInput.value = session.name;
+  pilotInput.readOnly = !!session;
+  sessionBar.classList.toggle('hidden', !session);
+}
+
+function hideAuthForm(): void {
+  pendingScore = null;
+  authForm.classList.add('hidden');
+}
+
+function askLogin(score: NewScore): void {
+  pendingScore = score;
+  authName.value = pilotInput.value.trim() ? sanitizeName(pilotInput.value) : '';
+  authPass.value = '';
+  authError.textContent = '';
+  authForm.classList.remove('hidden');
+}
+
+function loginMessage(err: unknown): string {
+  if (!(err instanceof LoginError)) return 'Não foi possível salvar agora. Tente de novo.';
+  switch (err.reason) {
+    case 'invalid':
+      return `Informe o nick e uma senha de ${CONFIG.leaderboard.minPasswordLength} a ${CONFIG.leaderboard.maxPasswordLength} caracteres.`;
+    case 'wrong-password':
+      return 'Senha incorreta para este nick. Se o nick não for seu, escolha outro.';
+    case 'rate-limited':
+      return 'Muitas tentativas. Espere um minuto e tente de novo.';
+    case 'offline':
+      return 'Ranking online indisponível. A pontuação não foi salva.';
+  }
+}
+
+async function submitAndShow(score: NewScore): Promise<void> {
+  const entry = await leaderboard.submit(score);
+  const all = await leaderboard.top(CONFIG.leaderboard.keep);
+  renderBoard(overBoard, all, CONFIG.leaderboard.top, entry.id);
+}
+
+async function onAuthSubmit(): Promise<void> {
+  const score = pendingScore;
+  if (!score || authBusy) return;
+  const name = authName.value.trim();
+  const password = authPass.value;
+  const { minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
+  if (!name || password.length < minPasswordLength || password.length > maxPasswordLength) {
+    authError.textContent = loginMessage(new LoginError('invalid'));
+    return;
+  }
+  authBusy = true;
+  btnAuth.disabled = true;
+  authError.textContent = '';
+  try {
+    const { session, created } = await leaderboard.login(name, password);
+    syncSessionUi();
+    if (pendingScore === score) hideAuthForm();
+    authPass.value = '';
+    showToast(created ? `Piloto ${session.name} registrado` : `Bem-vindo de volta, ${session.name}`);
+    await submitAndShow({ ...score, name: session.name });
+  } catch (err) {
+    if (err instanceof AuthRequiredError) {
+      syncSessionUi();
+      askLogin(score);
+    }
+    authError.textContent = loginMessage(err);
+  } finally {
+    authBusy = false;
+    btnAuth.disabled = false;
+  }
 }
 
 async function onGameOver(result: GameResult): Promise<void> {
@@ -280,13 +367,19 @@ async function onGameOver(result: GameResult): Promise<void> {
   const isRecord = result.score > 0 && leaderboard.commitBest(result.score);
   overRecord.classList.toggle('hidden', !isRecord);
 
-  const entry = await leaderboard.submit({
-    name: pilotInput.value,
-    score: result.score,
-    maxSpeed: result.maxKmh,
-  });
-  const all = await leaderboard.top(CONFIG.leaderboard.keep);
-  renderBoard(overBoard, all, CONFIG.leaderboard.top, entry.id);
+  hideAuthForm();
+  const score: NewScore = { name: pilotInput.value, score: result.score, maxSpeed: result.maxKmh };
+  if (leaderboard.getSession()) {
+    try {
+      await submitAndShow(score);
+      return;
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) throw err;
+      syncSessionUi();
+    }
+  }
+  if (result.score > 0) askLogin(score);
+  renderBoard(overBoard, await leaderboard.top(CONFIG.leaderboard.keep), CONFIG.leaderboard.top);
 }
 
 // ---------------------------------------------------------------------------
@@ -398,8 +491,20 @@ function boot(): void {
   frameMenu();
 
   pilotInput.value = leaderboard.getPilot();
+  syncSessionUi();
+  void leaderboard.verifySession().then(syncSessionUi);
   syncMuteButton();
   void refreshMenuBoard();
+
+  btnLogout.addEventListener('click', () => {
+    void leaderboard.logout();
+    syncSessionUi();
+    pilotInput.focus();
+  });
+  authForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void onAuthSubmit();
+  });
 
   startRun = (): void => {
     const name = sanitizeName(pilotInput.value);

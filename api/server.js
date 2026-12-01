@@ -1,7 +1,9 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const HOST = process.env.HOST ?? '0.0.0.0';
@@ -13,6 +15,13 @@ const MAX_LIMIT = 50;
 const MAX_BODY = 1024;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 30;
+const LOGIN_RATE_MAX = 10;
+const MIN_PASSWORD = 4;
+const MAX_PASSWORD = 128;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SCHEMA_VERSION = 1;
+
+const scryptAsync = promisify(scrypt);
 
 mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(join(DATA_DIR, 'ranking.db'));
@@ -29,7 +38,25 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_best_scores_rank ON best_scores (score DESC, created_at ASC);
+  CREATE TABLE IF NOT EXISTS pilots (
+    name       TEXT PRIMARY KEY,
+    salt       BLOB NOT NULL,
+    hash       BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_name ON sessions (name);
 `);
+
+const { user_version: schemaVersion } = db.prepare('PRAGMA user_version').get();
+if (schemaVersion < 1) {
+  db.exec(`BEGIN; DELETE FROM best_scores; PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+}
 
 const selectTop = db.prepare(
   'SELECT name, score, max_speed, created_at FROM best_scores ORDER BY score DESC, created_at ASC LIMIT ?',
@@ -49,6 +76,16 @@ const upsert = db.prepare(`
     score      = MAX(score, excluded.score)
 `);
 const deleteOne = db.prepare('DELETE FROM best_scores WHERE name = ?');
+const selectPilot = db.prepare('SELECT salt, hash FROM pilots WHERE name = ?');
+const insertPilot = db.prepare(
+  'INSERT INTO pilots (name, salt, hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO NOTHING',
+);
+const deletePilot = db.prepare('DELETE FROM pilots WHERE name = ?');
+const insertSession = db.prepare('INSERT INTO sessions (token_hash, name, created_at, expires_at) VALUES (?, ?, ?, ?)');
+const selectSession = db.prepare('SELECT name FROM sessions WHERE token_hash = ? AND expires_at > ?');
+const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
+const deletePilotSessions = db.prepare('DELETE FROM sessions WHERE name = ?');
+const deleteExpiredSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
 
 const toEntry = (row) => ({
   id: `pilot:${row.name}`,
@@ -58,15 +95,15 @@ const toEntry = (row) => ({
   createdAt: Number(row.created_at),
 });
 
-const sanitizeName = (raw) => {
-  const cleaned = String(raw ?? '')
+const cleanName = (raw) =>
+  String(raw ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_NAME)
     .toUpperCase();
-  return cleaned.length > 0 ? cleaned : 'PILOTO';
-};
+
+const sanitizeName = (raw) => cleanName(raw) || 'PILOTO';
 
 const clampInt = (value, max) => {
   const n = Number(value);
@@ -75,15 +112,15 @@ const clampInt = (value, max) => {
 };
 
 const hits = new Map();
-const rateLimited = (ip) => {
+const rateLimited = (key, max = RATE_MAX) => {
   const now = Date.now();
-  const bucket = hits.get(ip);
+  const bucket = hits.get(key);
   if (!bucket || now - bucket.start > RATE_WINDOW_MS) {
-    hits.set(ip, { start: now, count: 1 });
+    hits.set(key, { start: now, count: 1 });
     return false;
   }
   bucket.count += 1;
-  return bucket.count > RATE_MAX;
+  return bucket.count > max;
 };
 setInterval(() => {
   const now = Date.now();
@@ -94,6 +131,39 @@ const clientIp = (req) =>
   String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
     .split(',')[0]
     .trim();
+
+const hashPassword = async (password, salt) => Buffer.from(await scryptAsync(password, salt, 64));
+const hashToken = (token) => createHash('sha256').update(token).digest('hex');
+
+const bearer = (req) => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? null;
+
+const sessionPilot = (req) => {
+  const token = bearer(req);
+  return token ? (selectSession.get(hashToken(token), Date.now())?.name ?? null) : null;
+};
+
+const createSession = (name) => {
+  const now = Date.now();
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = now + SESSION_TTL_MS;
+  deleteExpiredSessions.run(now);
+  insertSession.run(hashToken(token), name, now, expiresAt);
+  return { token, expiresAt };
+};
+
+const removePilot = (name) => {
+  db.exec('BEGIN');
+  try {
+    const { changes } = deleteOne.run(name);
+    const { changes: accounts } = deletePilot.run(name);
+    deletePilotSessions.run(name);
+    db.exec('COMMIT');
+    return changes + accounts;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+};
 
 const send = (res, status, body) => {
   const payload = body === undefined ? '' : JSON.stringify(body);
@@ -144,13 +214,52 @@ const handlers = {
     send(res, 200, { ...toEntry(row), rank: Number(rank) });
   },
 
+  'POST /api/auth/login': async (req, res) => {
+    if (rateLimited(`login:${clientIp(req)}`, LOGIN_RATE_MAX)) return send(res, 429, { error: 'too many requests' });
+    const body = await readJson(req);
+    const name = cleanName(body?.name);
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!name) return send(res, 400, { error: 'name is required' });
+    if (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD) {
+      return send(res, 400, { error: `password must have ${MIN_PASSWORD} to ${MAX_PASSWORD} characters` });
+    }
+    if (rateLimited(`login-name:${name}`, LOGIN_RATE_MAX)) return send(res, 429, { error: 'too many requests' });
+
+    let created = false;
+    let pilot = selectPilot.get(name);
+    if (!pilot) {
+      const salt = randomBytes(16);
+      const hash = await hashPassword(password, salt);
+      created = insertPilot.run(name, salt, hash, Date.now()).changes > 0;
+      pilot = selectPilot.get(name);
+    }
+    if (!created) {
+      const hash = await hashPassword(password, pilot.salt);
+      if (!timingSafeEqual(hash, Buffer.from(pilot.hash))) return send(res, 401, { error: 'wrong password' });
+    }
+    send(res, created ? 201 : 200, { name, created, ...createSession(name) });
+  },
+
+  'GET /api/auth/me': (req, res) => {
+    const name = sessionPilot(req);
+    if (!name) return send(res, 401, { error: 'unauthorized' });
+    send(res, 200, { name });
+  },
+
+  'POST /api/auth/logout': (req, res) => {
+    const token = bearer(req);
+    if (token) deleteSession.run(hashToken(token));
+    send(res, 204);
+  },
+
   'POST /api/scores': async (req, res) => {
     if (rateLimited(clientIp(req))) return send(res, 429, { error: 'too many requests' });
+    const name = sessionPilot(req);
+    if (!name) return send(res, 401, { error: 'unauthorized' });
     const body = await readJson(req);
     const score = clampInt(body?.score, MAX_SCORE);
     const maxSpeed = clampInt(body?.maxSpeed ?? 0, MAX_SPEED);
     if (score === null || maxSpeed === null) return send(res, 400, { error: 'score and maxSpeed must be non-negative numbers' });
-    const name = sanitizeName(body?.name);
     const now = Date.now();
     upsert.run(name, score, maxSpeed, now, now);
     const row = selectOne.get(name);
@@ -161,8 +270,8 @@ const handlers = {
   'DELETE /api/scores/player': (req, res, url) => {
     const token = process.env.ADMIN_TOKEN;
     if (!token || req.headers.authorization !== `Bearer ${token}`) return send(res, 401, { error: 'unauthorized' });
-    const { changes } = deleteOne.run(sanitizeName(url.searchParams.get('name')));
-    send(res, changes > 0 ? 204 : 404, changes > 0 ? undefined : { error: 'not found' });
+    const removed = removePilot(sanitizeName(url.searchParams.get('name')));
+    send(res, removed > 0 ? 204 : 404, removed > 0 ? undefined : { error: 'not found' });
   },
 };
 

@@ -25,6 +25,7 @@ Da raiz, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web
 3. `deltaTime` sempre limitado a `CONFIG.maxDelta` (0.05 s) para não haver salto de física ao trocar de aba.
 4. Números de balanceamento ficam em `web/src/config.ts`, não espalhados pelo código.
 5. O ranking passa pela interface `LeaderboardBackend` (`web/src/leaderboard.ts`): o `RemoteBackend` fala com a `api/` e cai para o `localStorage` se ela falhar. O jogo tem que continuar funcionando sem backend.
+   Nenhuma pontuação é enviada (nem para o `localStorage`) sem sessão de nick + senha (`AuthBackend`, mesmo arquivo).
 6. Justiça do gerador de ondas (`World.spawnRow`): a faixa do caminho (`pathLane`) fica livre nas ondas normais e só
    com obstáculo baixo nas ondas de pulo; ondas de pulo nunca são consecutivas e têm folga de um pulo inteiro antes
    e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.
