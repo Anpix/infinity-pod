@@ -3,7 +3,7 @@
 O jogo. Corrida infinita 3D de podracer em um cânion desértico. Vite + TypeScript + Three.js + Web Audio API.
 
 **Zero assets externos**: modelos, texturas e sons são 100% procedurais (gerados em código).
-O ranking é local (`localStorage`), sem backend.
+O ranking é online, servido pela API em [`../api`](../api/README.md), com o `localStorage` como reserva quando a API não responde.
 
 ## Rodar
 
@@ -80,5 +80,4 @@ Quase tudo se calibra em `src/config.ts`:
 - `biome.seconds` / `biome.dayNightSeconds`: ritmo da troca de cenário e do ciclo dia/noite.
 - `fx.bloom`: desligue em máquinas fracas.
 
-O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`); para um ranking online basta
-implementar `top()` e `submit()` e trocar a instância `backend`.
+O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`). O `RemoteBackend` chama a API em `leaderboard.apiBase` (padrão `/api`, sobrescrito por `VITE_API_BASE`) e cai para o `LocalBackend` se ela falhar ou passar de `leaderboard.apiTimeoutMs`. No `npm run dev`, o Vite repassa `/api` para `127.0.0.1:8080`; suba a API com `npm --prefix ../api run dev` para testar o ranking online.
