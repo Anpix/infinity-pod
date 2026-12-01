@@ -40,8 +40,10 @@ Segredos e configuração local ficam em `.env` (ignorado pelo git na raiz do re
 O `compose.yaml` publica a API em `127.0.0.1:3002`, com `restart: unless-stopped` e limites de 128 MB de RAM, 0,5 vCPU e 64 processos (o total da dupla é 1,5 GB e 1 vCPU). O front continua em `~/www`: o servidor entrega o que existe lá e repassa o resto (`/api/*`, `/health`) para a porta 3002.
 
 ```bash
-docker context create startwars --docker "host=ssh://startwars"   # uma vez
-ADMIN_TOKEN=<segredo> docker --context startwars compose up -d --build
+npm run deploy          # dentro de api/
+npm run api:deploy      # da raiz
 ```
+
+O script cria o contexto Docker `startwars` (`ssh://startwars`, o mesmo host do `~/.ssh/config` usado pelo deploy do front) se ele ainda não existir, roda `docker --context startwars compose up -d --build --wait` e só termina quando o healthcheck do container passa. O `ADMIN_TOKEN` vem do ambiente ou de `api/.env` (`ADMIN_TOKEN=<segredo>`); sem ele, o `DELETE` fica desabilitado.
 
 O build roda na máquina do evento (amd64). Depois de um reboot, o Docker da dupla recria o container sozinho. Para simular: `ssh startwars 'systemctl --user restart docker'`.

@@ -3,7 +3,7 @@ name: infinity-pod
 services:
   api:
     build: .
-    image: infinity-pod-api
+    image: infinity-pod
     ports: ['127.0.0.1:3002:8080']
     restart: unless-stopped
     environment:

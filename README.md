@@ -21,6 +21,7 @@ npm run web:preview     # serve o build de web/dist/
 npm run web:deploy      # build + envio de web/dist/ para o servidor
 npm run api:dev         # API em modo watch
 npm run api:start       # API sem watch
+npm run api:deploy      # build e subida do container no servidor
 ```
 
 Controles, mecânicas e estrutura do código estão em [`web/README.md`](web/README.md).
