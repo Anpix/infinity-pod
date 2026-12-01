@@ -13,6 +13,7 @@ import {
 } from './leaderboard';
 import { POD_VARIANTS } from './pods';
 import { BIOMES, BIOME_IDS } from './biomes';
+import { lang, locale, setLang, t, tc, translateDom, type Lang } from './i18n';
 import {
   ACTION_LABELS,
   PAD_ACTIONS,
@@ -30,12 +31,17 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
   return node as T;
 }
 
-const fmt = new Intl.NumberFormat('pt-BR');
+// o HTML nasce em português: traduz antes de qualquer coisa ler ou montar a tela
+translateDom();
+
+const fmt = new Intl.NumberFormat(locale);
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
 let padConnected = false;
+/** Aba do menu a reabrir depois do recarregamento da troca de idioma. */
+const REOPEN_TAB_KEY = 'infinitypod.reopenTab';
 const readyHint = (): string => {
-  if (padConnected) return `Pronto · ${controls.padLabels('overdrive')[0] ?? '—'}`;
-  return isTouch ? 'Pronto · Toque' : `Pronto · ${controls.keyLabels('overdrive')[0] ?? '—'}`;
+  if (padConnected) return t('Pronto · {key}', { key: controls.padLabels('overdrive')[0] ?? '—' });
+  return isTouch ? t('Pronto · Toque') : t('Pronto · {key}', { key: controls.keyLabels('overdrive')[0] ?? '—' });
 };
 
 const app = el('app');
@@ -116,7 +122,7 @@ audio.setMusicVolume(leaderboard.getVolume('music') / 100);
 
 function syncMuteButton(): void {
   btnMute.classList.toggle('muted', audio.isMuted);
-  btnMute.setAttribute('aria-label', audio.isMuted ? 'Ativar som' : 'Silenciar');
+  btnMute.setAttribute('aria-label', t(audio.isMuted ? 'Ativar som' : 'Silenciar'));
 }
 
 function toggleMute(): void {
@@ -144,7 +150,7 @@ function boardRow(entry: ScoreEntry, position: number, highlight: boolean): HTML
     span.textContent = text;
     li.appendChild(span);
   };
-  cell('pos', `${position}º`);
+  cell('pos', t('{n}º', { n: position }));
   cell('name', entry.name);
   cell('spd', `${fmt.format(entry.maxSpeed)} km/h`);
   cell('pts', fmt.format(entry.score));
@@ -156,7 +162,7 @@ function renderBoard(target: HTMLElement, entries: ScoreEntry[], limit: number, 
   if (entries.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'Nenhuma corrida registrada ainda.';
+    li.textContent = t('Nenhuma corrida registrada ainda.');
     target.appendChild(li);
     return;
   }
@@ -178,7 +184,7 @@ function renderOverBoard(): void {
   const limit = overExpanded ? top : overPreview;
   renderBoard(overBoard, overEntries, limit, overEntryId);
   overBoardTitle.textContent = `Top ${limit}`;
-  overBoardToggle.textContent = overExpanded ? 'Mostrar menos' : `Ver top ${top}`;
+  overBoardToggle.textContent = overExpanded ? t('Mostrar menos') : t('Ver top {n}', { n: top });
   overBoardToggle.setAttribute('aria-expanded', String(overExpanded));
   overBoardToggle.classList.toggle('hidden', overEntries.length <= overPreview);
 }
@@ -252,7 +258,8 @@ function updateHud(h: HudData): void {
     hudOverdrive.classList.toggle('ready', odState === 'ready');
     hudOdBtn.classList.toggle('active', odState === 'active');
     hudOdBtn.classList.toggle('ready', odState === 'ready');
-    hudOdHint.textContent = odState === 'active' ? 'Ativo · 2x pontos' : odState === 'ready' ? readyHint() : 'Carregando';
+    hudOdHint.textContent =
+      odState === 'active' ? t('Ativo · 2x pontos') : odState === 'ready' ? readyHint() : t('Carregando');
     app.classList.toggle('overdrive', odState === 'active');
   }
   if (h.shield !== hudCache.shield) {
@@ -312,13 +319,13 @@ function renderHowTo(): void {
   }
 
   howTo.replaceChildren();
-  row('Ação', ['Teclado'], PAD_LAYOUT_LABELS[controls.layout].replace(/ \(.*\)/, ''), true);
-  row('Trocar de faixa', lanes, `← → ${pad('left', 1)} ${pad('right', 1)}`);
-  row(ACTION_LABELS.jump, keys('jump'), pad('jump'));
-  row(ACTION_LABELS.dive, keys('dive'), `↓ ${pad('dive')}`);
-  row(ACTION_LABELS.overdrive, keys('overdrive'), pad('overdrive'));
-  row(ACTION_LABELS.pause, [...keys('pause').slice(0, 2), 'Esc'], pad('pause'));
-  row(ACTION_LABELS.back, ['Esc'], pad('back'));
+  row(t('Ação'), [t('Teclado')], PAD_LAYOUT_LABELS[controls.layout].replace(/ \(.*\)/, ''), true);
+  row(t('Trocar de faixa'), lanes, `← → ${pad('left', 1)} ${pad('right', 1)}`);
+  row(t(ACTION_LABELS.jump), keys('jump'), pad('jump'));
+  row(t(ACTION_LABELS.dive), keys('dive'), `↓ ${pad('dive')}`);
+  row(t(ACTION_LABELS.overdrive), keys('overdrive'), pad('overdrive'));
+  row(t(ACTION_LABELS.pause), [...keys('pause').slice(0, 2), 'Esc'], pad('pause'));
+  row(t(ACTION_LABELS.back), ['Esc'], pad('back'));
 }
 
 /** Troca as dicas de tecla dos botões conforme o dispositivo em uso e os controles configurados. */
@@ -328,13 +335,13 @@ function syncInputHints(): void {
   const padLabel = (node: HTMLElement): string => controls.padLabels(node.dataset.padAction as PadAction)[0] ?? '—';
   document.querySelectorAll<HTMLElement>('[data-key]').forEach((node) => {
     const keyAction = node.dataset.keyAction as KeyAction | undefined;
-    const key = (keyAction && controls.keyLabels(keyAction)[0]) || (node.dataset.key ?? '');
+    const key = (keyAction && controls.keyLabels(keyAction)[0]) || t(node.dataset.key ?? '');
     node.textContent = padConnected && node.dataset.padAction ? padLabel(node) : key;
   });
   document.querySelectorAll<HTMLElement>('.pad-only[data-pad-action]').forEach((node) => {
     node.textContent = padLabel(node);
   });
-  btnPause.title = `Pausar (${controls.keyLabels('pause')[0] ?? 'Esc'})`;
+  btnPause.title = t('Pausar ({key})', { key: controls.keyLabels('pause')[0] ?? 'Esc' });
   hudCache.odState = '';
   renderHowTo();
 }
@@ -342,8 +349,8 @@ function syncInputHints(): void {
 function onGamepad(connected: boolean, name: string): void {
   padConnected = connected;
   syncInputHints();
-  const short = name.replace(/\s*\(.*\)\s*/g, '').trim() || 'Controle';
-  showToast(connected ? `Controle conectado: ${short}` : 'Controle desconectado');
+  const short = name.replace(/\s*\(.*\)\s*/g, '').trim() || t('Controle');
+  showToast(connected ? t('Controle conectado: {name}', { name: short }) : t('Controle desconectado'));
 }
 
 function showFlash(kind: FlashKind): void {
@@ -411,16 +418,19 @@ function askLogin(score: NewScore): void {
 }
 
 function loginMessage(err: unknown): string {
-  if (!(err instanceof LoginError)) return 'Não foi possível entrar agora. Tente de novo.';
+  if (!(err instanceof LoginError)) return t('Não foi possível entrar agora. Tente de novo.');
   switch (err.reason) {
     case 'invalid':
-      return `Informe o nick e uma senha de ${CONFIG.leaderboard.minPasswordLength} a ${CONFIG.leaderboard.maxPasswordLength} caracteres.`;
+      return t('Informe o nick e uma senha de {min} a {max} caracteres.', {
+        min: CONFIG.leaderboard.minPasswordLength,
+        max: CONFIG.leaderboard.maxPasswordLength,
+      });
     case 'wrong-password':
-      return 'Senha incorreta para este nick. Se o nick não for seu, escolha outro.';
+      return t('Senha incorreta para este nick. Se o nick não for seu, escolha outro.');
     case 'rate-limited':
-      return 'Muitas tentativas. Espere um minuto e tente de novo.';
+      return t('Muitas tentativas. Espere um minuto e tente de novo.');
     case 'offline':
-      return 'Ranking online indisponível. Tente de novo em instantes.';
+      return t('Ranking online indisponível. Tente de novo em instantes.');
   }
 }
 
@@ -437,7 +447,7 @@ async function tryLogin(name: string, password: string, errorEl: HTMLElement, bu
   try {
     const { session, created } = await leaderboard.login(name, password);
     syncSessionUi();
-    showToast(created ? `Piloto ${session.name} registrado` : `Bem-vindo de volta, ${session.name}`);
+    showToast(t(created ? 'Piloto {name} registrado' : 'Bem-vindo de volta, {name}', { name: session.name }));
     return session;
   } catch (err) {
     errorEl.textContent = loginMessage(err);
@@ -474,7 +484,7 @@ async function onAuthSubmit(): Promise<void> {
       syncSessionUi();
       askLogin(score);
     }
-    authError.textContent = 'Não foi possível salvar a pontuação. Entre de novo.';
+    authError.textContent = t('Não foi possível salvar a pontuação. Entre de novo.');
   }
 }
 
@@ -535,7 +545,9 @@ function boot(): void {
     menu.classList.add('hidden');
     el('fatal').classList.remove('hidden');
     el('fatal-msg').textContent =
-      err instanceof Error ? `Não foi possível iniciar o renderizador 3D: ${err.message}` : 'Erro desconhecido.';
+      err instanceof Error
+        ? t('Não foi possível iniciar o renderizador 3D: {msg}', { msg: err.message })
+        : t('Erro desconhecido.');
     console.error(err);
     return;
   }
@@ -546,8 +558,8 @@ function boot(): void {
     const dot = document.createElement('button');
     dot.type = 'button';
     dot.className = 'ship-dot';
-    dot.title = v.name;
-    dot.setAttribute('aria-label', `Nave ${v.name}`);
+    dot.title = t(v.name);
+    dot.setAttribute('aria-label', t('Nave {name}', { name: t(v.name) }));
     dot.addEventListener('click', () => cycleShip(i - shipIndex));
     shipDots.appendChild(dot);
     return dot;
@@ -556,8 +568,8 @@ function boot(): void {
     const v = POD_VARIANTS[shipIndex];
     game.setShip(v);
     audio.setEngineVoice(v.voice);
-    shipName.textContent = v.name;
-    shipDesc.textContent = v.description;
+    shipName.textContent = t(v.name);
+    shipDesc.textContent = t(v.description);
     dots.forEach((d, i) => d.classList.toggle('on', i === shipIndex));
   };
   cycleShip = (dir: number): void => {
@@ -577,8 +589,8 @@ function boot(): void {
     const dot = document.createElement('button');
     dot.type = 'button';
     dot.className = 'ship-dot';
-    dot.title = BIOMES[id].label;
-    dot.setAttribute('aria-label', `Cenário ${BIOMES[id].label}`);
+    dot.title = tc('bioma', BIOMES[id].label);
+    dot.setAttribute('aria-label', t('Cenário {name}', { name: tc('bioma', BIOMES[id].label) }));
     dot.addEventListener('click', () => cycleBiome(i - biomeIndex));
     biomeDots.appendChild(dot);
     return dot;
@@ -586,7 +598,7 @@ function boot(): void {
   const showBiome = (): void => {
     const id = BIOME_IDS[biomeIndex];
     game.setStartBiome(id);
-    biomeName.textContent = BIOMES[id].label;
+    biomeName.textContent = tc('bioma', BIOMES[id].label);
     biomeDotList.forEach((d, i) => d.classList.toggle('on', i === biomeIndex));
   };
   cycleBiome = (dir: number): void => {
@@ -621,7 +633,8 @@ function boot(): void {
     const auto = padLayout.querySelector<HTMLOptionElement>('option[value="auto"]');
     if (auto) {
       const detected = PAD_LAYOUT_LABELS[controls.layout].replace(/ \(.*\)/, '');
-      auto.textContent = controls.layoutChoice === 'auto' ? `Automático (${detected})` : 'Automático';
+      auto.textContent =
+        controls.layoutChoice === 'auto' ? t('Automático ({name})', { name: detected }) : t('Automático');
     }
     padLayout.value = controls.layoutChoice;
   };
@@ -639,7 +652,7 @@ function boot(): void {
     cancelRebind();
     if (again) return;
     cell.button.classList.add('listening');
-    cell.button.textContent = cell.device === 'key' ? 'Aperte a tecla…' : 'Aperte o botão…';
+    cell.button.textContent = t(cell.device === 'key' ? 'Aperte a tecla…' : 'Aperte o botão…');
     game.setInputLocked(true);
 
     const onKey = (e: KeyboardEvent): void => {
@@ -650,7 +663,7 @@ function boot(): void {
         cancelRebind();
       } else if (cell.device === 'key') {
         if (controls.bindKey(cell.action as KeyAction, e.code)) cancelRebind();
-        else showToast('Tecla reservada: escolha outra');
+        else showToast(t('Tecla reservada: escolha outra'));
       }
     };
     const onOutside = (e: PointerEvent): void => {
@@ -680,9 +693,9 @@ function boot(): void {
     span.textContent = content;
     return span;
   };
-  bindsGrid.append(text('bind-head', 'Ação'), text('bind-head', 'Teclado'), text('bind-head', 'Controle'));
+  bindsGrid.append(text('bind-head', t('Ação')), text('bind-head', t('Teclado')), text('bind-head', t('Controle')));
   for (const action of PAD_ACTIONS) {
-    bindsGrid.appendChild(text('bind-name', ACTION_LABELS[action]));
+    bindsGrid.appendChild(text('bind-name', t(ACTION_LABELS[action])));
     for (const device of ['key', 'pad'] as const) {
       if (device === 'key' && action === 'back') {
         bindsGrid.appendChild(text('bind-fixed', 'Esc'));
@@ -693,7 +706,9 @@ function boot(): void {
       button.className = `bind-btn ${device}`;
       button.setAttribute(
         'aria-label',
-        `${ACTION_LABELS[action]}: trocar ${device === 'key' ? 'a tecla' : 'o botão do controle'}`,
+        t(device === 'key' ? '{action}: trocar a tecla' : '{action}: trocar o botão do controle', {
+          action: t(ACTION_LABELS[action]),
+        }),
       );
       const cell: BindCell = { button, device, action };
       button.addEventListener('click', () => startRebind(cell));
@@ -704,7 +719,7 @@ function boot(): void {
   for (const choice of ['auto', ...PAD_LAYOUTS] as const) {
     const option = document.createElement('option');
     option.value = choice;
-    option.textContent = PAD_LAYOUT_LABELS[choice];
+    option.textContent = t(PAD_LAYOUT_LABELS[choice]);
     padLayout.appendChild(option);
   }
   // --- volumes (aba Configurações): motor da nave e música, cada um no seu controle ---
@@ -734,7 +749,7 @@ function boot(): void {
     cancelRebind();
     controls.reset();
     audio.uiClick();
-    showToast('Controles restaurados');
+    showToast(t('Controles restaurados'));
   });
   controls.onChange(() => {
     refreshBinds();
@@ -742,6 +757,20 @@ function boot(): void {
   });
   refreshBinds();
   syncInputHints();
+
+  // --- idioma: trocar salva a escolha e recarrega; a aba Configurações reabre sozinha ---
+  for (const button of menu.querySelectorAll<HTMLButtonElement>('.lang-btn')) {
+    button.classList.toggle('on', button.dataset.lang === lang);
+    button.addEventListener('click', () => {
+      if (button.dataset.lang === lang) return;
+      try {
+        sessionStorage.setItem(REOPEN_TAB_KEY, 'settings');
+      } catch {
+        /* sem sessionStorage: só volta para a primeira aba */
+      }
+      setLang(button.dataset.lang as Lang);
+    });
+  }
 
   // --- abas do menu ---
   const tabs = [...menu.querySelectorAll<HTMLButtonElement>('.tab')];
@@ -763,6 +792,15 @@ function boot(): void {
       selectTab(i);
     }),
   );
+  // voltou de uma troca de idioma: reabre a aba em que o jogador estava
+  try {
+    const reopen = sessionStorage.getItem(REOPEN_TAB_KEY);
+    sessionStorage.removeItem(REOPEN_TAB_KEY);
+    const index = tabs.findIndex((tab) => tab.dataset.tab === reopen);
+    if (index > 0) selectTab(index);
+  } catch {
+    /* sem sessionStorage */
+  }
   cycleTab = (dir: number): void => {
     if (game.currentState !== 'MENU' || dir === 0) return;
     audio.uiClick();

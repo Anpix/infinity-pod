@@ -228,6 +228,7 @@ export const CONFIG = {
     controls: 'infinitypod.controls.v1',
     volumeShip: 'infinitypod.volume.ship',
     volumeMusic: 'infinitypod.volume.music',
+    lang: 'infinitypod.lang',
   },
 
   leaderboard: {

@@ -1,4 +1,5 @@
 import { CONFIG } from './config';
+import { t } from './i18n';
 
 /**
  * Controles remapeáveis: teclado e gamepad (Xbox, PS5, PS4 e PS2 por adaptador USB).
@@ -119,7 +120,7 @@ const KEY_NAMES: Record<string, string> = {
 
 /** Nome curto de uma tecla (`KeyboardEvent.code`) para mostrar na tela. */
 export function keyLabel(code: string): string {
-  if (KEY_NAMES[code]) return KEY_NAMES[code];
+  if (KEY_NAMES[code]) return t(KEY_NAMES[code]);
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   if (code.startsWith('Numpad')) return `Num ${code.slice(6)}`;

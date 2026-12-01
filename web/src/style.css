@@ -1260,6 +1260,46 @@ input {
   color: var(--muted);
 }
 
+/* idioma */
+.lang {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lang-switch {
+  display: flex;
+  border: 1px solid var(--line);
+}
+
+.lang-btn {
+  height: 34px;
+  padding: 0 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border: none;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.lang-btn:hover,
+.lang-btn:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.lang-btn.on {
+  background: var(--amber);
+  font-weight: 700;
+  color: #2a1109;
+  cursor: default;
+}
+
 /* volumes */
 .sound {
   display: flex;

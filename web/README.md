@@ -34,6 +34,9 @@ Padrões (teclas e botões das ações de jogo podem ser trocados no menu, aba *
 | Menu: trocar de aba | clique | `LB`/`RB` (`L1`/`R1`) | toque |
 | Som | `M` | — | botão de som |
 
+O jogo tem português e inglês: o botão **Idioma / Language** fica na aba **Configurações** (a troca recarrega a
+página; sem escolha salva, vale o idioma do navegador).
+
 O volume do motor da nave e o da música têm controles separados no menu, aba **Configurações** (ficam salvos).
 Os efeitos (near miss, anéis, batida) não mudam com eles; o botão de som silencia tudo.
 
@@ -83,6 +86,7 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
 | `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
 | `src/controls.ts` | Controles remapeáveis: teclas e botões de cada ação, tipos de controle (Xbox, PS5, PS4, PS2) |
+| `src/i18n.ts` | Idiomas (português e inglês): dicionário PT→EN, `t()` e tradução do HTML estático |
 | `src/main.ts` | Bootstrap e ligação com o HUD/telas em HTML |
 
 ## Ajustes rápidos

@@ -1,4 +1,5 @@
 import { CONFIG } from './config';
+import { t } from './i18n';
 
 /**
  * Ranking online via API (`/api/scores`), com o `localStorage` como reserva
@@ -102,7 +103,7 @@ function safeRemove(key: string): void {
 
 export function sanitizeName(raw: string): string {
   const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, CONFIG.leaderboard.maxNameLength);
-  return cleaned.length > 0 ? cleaned.toUpperCase() : 'PILOTO';
+  return cleaned.length > 0 ? cleaned.toUpperCase() : t('PILOTO');
 }
 
 function isEntry(v: unknown): v is ScoreEntry {

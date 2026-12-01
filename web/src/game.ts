@@ -9,6 +9,7 @@ import { Podracer } from './podracer';
 import type { PodVariant } from './pods';
 import type { BiomeId } from './biomes';
 import { controls } from './controls';
+import { t } from './i18n';
 import { World, platformHeightAt, type Obstacle } from './world';
 import { GamepadInput } from './gamepad';
 import type { SoundEngine } from './audio';
@@ -877,7 +878,7 @@ export class Game {
     this.audio.nearMiss(this.multiplier);
     this.pad.rumble(0.1, 0.4, 70);
     if (this.multiplier > before) this.cb.onPopup(`COMBO x${this.multiplier}`, 'combo', 0);
-    this.cb.onPopup(`POR CIMA +${Math.round(bonus)}!`, 'near', 0);
+    this.cb.onPopup(t('POR CIMA +{n}!', { n: Math.round(bonus) }), 'near', 0);
   }
 
   // -------------------------------------------------------------------------
@@ -1070,7 +1071,7 @@ export class Game {
     this.audio.shieldBreak();
     this.trauma = Math.max(this.trauma, CONFIG.fx.shakeShield);
     this.cb.onFlash('shield');
-    this.cb.onPopup('ESCUDO ABSORVEU!', 'shield', 0);
+    this.cb.onPopup(t('ESCUDO ABSORVEU!'), 'shield', 0);
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2;
       const b = Math.random() * Math.PI;
@@ -1119,7 +1120,7 @@ export class Game {
         this.shield = true;
         this.pod.setShield(true);
         this.audio.shieldUp();
-        this.cb.onPopup('ESCUDO ATIVO', 'shield', 0);
+        this.cb.onPopup(t('ESCUDO ATIVO'), 'shield', 0);
       }
     }
   }
