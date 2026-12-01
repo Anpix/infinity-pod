@@ -326,7 +326,7 @@ function loginMessage(err: unknown): string {
   if (!(err instanceof LoginError)) return 'Não foi possível entrar agora. Tente de novo.';
   switch (err.reason) {
     case 'invalid':
-      return `Informe o nick e uma senha de ${CONFIG.leaderboard.minPasswordLength} a ${CONFIG.leaderboard.maxPasswordLength} caracteres.`;
+      return `Use um nick de ${CONFIG.leaderboard.minNameLength} a ${CONFIG.leaderboard.maxNameLength} caracteres e uma senha de ${CONFIG.leaderboard.minPasswordLength} a ${CONFIG.leaderboard.maxPasswordLength}.`;
     case 'wrong-password':
       return 'Senha incorreta para este nick. Se o nick não for seu, escolha outro.';
     case 'rate-limited':
@@ -337,8 +337,14 @@ function loginMessage(err: unknown): string {
 }
 
 async function tryLogin(name: string, password: string, errorEl: HTMLElement, button: HTMLButtonElement): Promise<Session | null> {
-  const { minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
-  if (!name.trim() || password.length < minPasswordLength || password.length > maxPasswordLength) {
+  const { minNameLength, maxNameLength, minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
+  const nick = name.replace(/\s+/g, ' ').trim();
+  if (
+    nick.length < minNameLength ||
+    nick.length > maxNameLength ||
+    password.length < minPasswordLength ||
+    password.length > maxPasswordLength
+  ) {
     errorEl.textContent = loginMessage(new LoginError('invalid'));
     return null;
   }

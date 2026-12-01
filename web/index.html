@@ -82,7 +82,7 @@
           <form id="start-form" autocomplete="off">
             <label class="field">
               <span class="field-label">Piloto / Nick</span>
-              <input id="pilot" name="pilot" type="text" maxlength="16" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
+              <input id="pilot" name="pilot" type="text" maxlength="12" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
             </label>
             <p id="session-bar" class="session-bar hidden">
               <span>Piloto autenticado neste aparelho.</span>
@@ -199,7 +199,7 @@
             <div class="auth-fields">
               <label class="field">
                 <span class="field-label">Piloto / Nick</span>
-                <input id="auth-name" name="username" type="text" maxlength="16" autocomplete="username" spellcheck="false" autocapitalize="characters" required />
+                <input id="auth-name" name="username" type="text" minlength="3" maxlength="12" autocomplete="username" spellcheck="false" autocapitalize="characters" required />
               </label>
               <label class="field">
                 <span class="field-label">Senha</span>

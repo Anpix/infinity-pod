@@ -1,6 +1,6 @@
 # Infinity Pod — API
 
-API do ranking. Node 24 sem dependências, com SQLite nativo (`node:sqlite`) gravando em `DATA_DIR/ranking.db`. Guarda a melhor pontuação de cada piloto, identificado pelo nome normalizado (maiúsculas, até 16 caracteres).
+API do ranking. Node 24 sem dependências, com SQLite nativo (`node:sqlite`) gravando em `DATA_DIR/ranking.db`. Guarda todas as partidas (tabela `runs`) e a melhor pontuação de cada piloto (tabela `best_scores`, usada no top 10). O piloto é identificado pelo nick normalizado: maiúsculas, de 3 a 12 caracteres.
 
 Cada nick tem dono: o primeiro login com um nick cria a conta com a senha informada (hash `scrypt` com salt). A partir daí, só envia pontuação quem tiver uma sessão desse nick. A sessão é um token aleatório guardado no banco só como hash SHA-256 e vale 30 dias.
 
@@ -14,9 +14,11 @@ O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/
   - Resposta: top N (máximo 50), no formato `ScoreEntry` do jogo (`id`, `name`, `score`, `maxSpeed`, `createdAt`).
 - **`GET /api/scores/player?name=X`**
   - Resposta: melhor pontuação do piloto com a posição (`rank`), ou 404.
+- **`GET /api/scores/runs?name=X&limit=10`**
+  - Resposta: as últimas N partidas do piloto (máximo 50), da mais recente para a mais antiga, no formato `ScoreEntry`.
 - **`POST /api/auth/login`**
-  - Corpo: `{ "name", "password" }` (senha de 4 a 128 caracteres).
-  - Resposta: `{ "name", "created", "token", "expiresAt" }`, com 201 quando o nick é novo e a conta foi criada, ou 200 quando a senha confere. 401 se a senha estiver errada, 400 se faltar nick ou a senha tiver tamanho inválido.
+  - Corpo: `{ "name", "password" }` (nick de 3 a 12 caracteres, senha de 4 a 128).
+  - Resposta: `{ "name", "created", "token", "expiresAt" }`, com 201 quando o nick é novo e a conta foi criada, ou 200 quando a senha confere. 401 se a senha estiver errada, 400 se o nick ou a senha tiverem tamanho inválido.
   - Limite: 10 tentativas por minuto por IP e 10 por nick.
 - **`GET /api/auth/me`**
   - Exige `Authorization: Bearer <token>`. Resposta: `{ "name" }`, ou 401 se a sessão não existir ou tiver expirado.
@@ -25,14 +27,15 @@ O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/
 - **`POST /api/scores`**
   - Exige `Authorization: Bearer <token>`; sem sessão válida, 401. O piloto vem da sessão, não do corpo.
   - Corpo: `{ "score", "maxSpeed" }`
+  - Grava a partida em `runs` e atualiza `best_scores` na mesma transação.
   - Resposta: 201 com a melhor entrada do piloto, `rank` e `isBest` (se esta corrida virou o recorde dele).
   - Limite: 30 envios por minuto por IP (`X-Forwarded-For`).
 - **`DELETE /api/scores/player?name=X`**
-  - Moderação: apaga a pontuação, a conta e as sessões do piloto, o que libera o nick. Exige `Authorization: Bearer $ADMIN_TOKEN`; sem a variável definida, responde sempre 401.
+  - Moderação: apaga as partidas, a pontuação, a conta e as sessões do piloto, o que libera o nick. Exige `Authorization: Bearer $ADMIN_TOKEN`; sem a variável definida, responde sempre 401.
 
 ## Esquema
 
-A versão do esquema fica em `PRAGMA user_version`. Ao subir num banco com versão 0, a API zera `best_scores`: as pontuações antigas não têm dono.
+A versão do esquema fica em `PRAGMA user_version`. Ao subir num banco com versão 0, a API zera `best_scores`: as pontuações antigas não têm dono. Na versão 2, cada melhor pontuação que já existia vira uma partida em `runs`.
 
 ## Rodar local
 

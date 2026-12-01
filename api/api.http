@@ -22,6 +22,10 @@ GET {{baseUrl}}/api/scores/player?name={{pilot}}
 
 ###
 
+GET {{baseUrl}}/api/scores/runs?name={{pilot}}
+
+###
+
 # @name login
 POST {{baseUrl}}/api/auth/login
 Content-Type: application/json

@@ -195,7 +195,8 @@ export const CONFIG = {
   },
 
   leaderboard: {
-    maxNameLength: 16,
+    minNameLength: 3,
+    maxNameLength: 12,
     minPasswordLength: 4,
     maxPasswordLength: 128,
     keep: 50,

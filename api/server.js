@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 const PORT = Number(process.env.PORT ?? 8080);
 const HOST = process.env.HOST ?? '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR ?? './data';
-const MAX_NAME = 16;
+const MIN_NAME = 3;
+const MAX_NAME = 12;
 const MAX_SCORE = 100_000_000;
 const MAX_SPEED = 100_000;
 const MAX_LIMIT = 50;
@@ -19,7 +20,7 @@ const LOGIN_RATE_MAX = 10;
 const MIN_PASSWORD = 4;
 const MAX_PASSWORD = 128;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const scryptAsync = promisify(scrypt);
 
@@ -38,6 +39,14 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_best_scores_rank ON best_scores (score DESC, created_at ASC);
+  CREATE TABLE IF NOT EXISTS runs (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    score      INTEGER NOT NULL,
+    max_speed  INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_runs_name ON runs (name, created_at DESC);
   CREATE TABLE IF NOT EXISTS pilots (
     name       TEXT PRIMARY KEY,
     salt       BLOB NOT NULL,
@@ -54,8 +63,13 @@ db.exec(`
 `);
 
 const { user_version: schemaVersion } = db.prepare('PRAGMA user_version').get();
-if (schemaVersion < 1) {
-  db.exec(`BEGIN; DELETE FROM best_scores; PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+if (schemaVersion < SCHEMA_VERSION) {
+  db.exec('BEGIN');
+  if (schemaVersion < 1) db.exec('DELETE FROM best_scores');
+  if (schemaVersion < 2) {
+    db.exec('INSERT INTO runs (name, score, max_speed, created_at) SELECT name, score, max_speed, created_at FROM best_scores');
+  }
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
 }
 
 const selectTop = db.prepare(
@@ -75,6 +89,11 @@ const upsert = db.prepare(`
     created_at = CASE WHEN excluded.score > score THEN excluded.created_at ELSE created_at END,
     score      = MAX(score, excluded.score)
 `);
+const insertRun = db.prepare('INSERT INTO runs (name, score, max_speed, created_at) VALUES (?, ?, ?, ?)');
+const selectRuns = db.prepare(
+  'SELECT id, name, score, max_speed, created_at FROM runs WHERE name = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+);
+const deleteRuns = db.prepare('DELETE FROM runs WHERE name = ?');
 const deleteOne = db.prepare('DELETE FROM best_scores WHERE name = ?');
 const selectPilot = db.prepare('SELECT salt, hash FROM pilots WHERE name = ?');
 const insertPilot = db.prepare(
@@ -95,13 +114,22 @@ const toEntry = (row) => ({
   createdAt: Number(row.created_at),
 });
 
+const toRun = (row) => ({
+  id: `run:${row.id}`,
+  name: row.name,
+  score: Number(row.score),
+  maxSpeed: Number(row.max_speed),
+  createdAt: Number(row.created_at),
+});
+
 const cleanName = (raw) =>
   String(raw ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, MAX_NAME)
     .toUpperCase();
+
+const validName = (name) => name.length >= MIN_NAME && name.length <= MAX_NAME;
 
 const sanitizeName = (raw) => cleanName(raw) || 'PILOTO';
 
@@ -155,6 +183,7 @@ const removePilot = (name) => {
   db.exec('BEGIN');
   try {
     const { changes } = deleteOne.run(name);
+    deleteRuns.run(name);
     const { changes: accounts } = deletePilot.run(name);
     deletePilotSessions.run(name);
     db.exec('COMMIT');
@@ -214,12 +243,18 @@ const handlers = {
     send(res, 200, { ...toEntry(row), rank: Number(rank) });
   },
 
+  'GET /api/scores/runs': (_req, res, url) => {
+    const name = sanitizeName(url.searchParams.get('name'));
+    const limit = clampInt(url.searchParams.get('limit') ?? 10, MAX_LIMIT) || 10;
+    send(res, 200, selectRuns.all(name, limit).map(toRun));
+  },
+
   'POST /api/auth/login': async (req, res) => {
     if (rateLimited(`login:${clientIp(req)}`, LOGIN_RATE_MAX)) return send(res, 429, { error: 'too many requests' });
     const body = await readJson(req);
     const name = cleanName(body?.name);
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (!name) return send(res, 400, { error: 'name is required' });
+    if (!validName(name)) return send(res, 400, { error: `name must have ${MIN_NAME} to ${MAX_NAME} characters` });
     if (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD) {
       return send(res, 400, { error: `password must have ${MIN_PASSWORD} to ${MAX_PASSWORD} characters` });
     }
@@ -261,7 +296,15 @@ const handlers = {
     const maxSpeed = clampInt(body?.maxSpeed ?? 0, MAX_SPEED);
     if (score === null || maxSpeed === null) return send(res, 400, { error: 'score and maxSpeed must be non-negative numbers' });
     const now = Date.now();
-    upsert.run(name, score, maxSpeed, now, now);
+    db.exec('BEGIN');
+    try {
+      insertRun.run(name, score, maxSpeed, now);
+      upsert.run(name, score, maxSpeed, now, now);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
     const row = selectOne.get(name);
     const { rank } = selectRank.get(row.score, row.score, row.created_at);
     send(res, 201, { ...toEntry(row), rank: Number(rank), isBest: Number(row.score) === score && Number(row.created_at) === now });
