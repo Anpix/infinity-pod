@@ -7,7 +7,7 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio).
 - `web/` — o jogo (tudo o que existe hoje). Ver `web/README.md` para a estrutura do código.
 - `api/` — API do ranking (Node 24 + `node:sqlite`, sem dependências, em container). Ver `api/README.md`.
 - Raiz — apenas o que é compartilhado: `.gitignore`, `CLAUDE.md`, `.claude/`, `docs/` e um `package.json` só de atalhos.
-  O `package.json` da raiz não tem dependências: cada script `<parte>:<script>` apenas repassa para o `package.json` da parte com `npm --prefix <parte>`. Não coloque `node_modules` nem configuração de build na raiz: cada parte tem a sua. Ao criar um script em `web/` ou `api/`, adicione o atalho correspondente na raiz.
+  O `package.json` da raiz só tem uma devDependency, o `concurrently` (para o `npm run dev` subir as duas partes): cada script `<parte>:<script>` apenas repassa para o `package.json` da parte com `npm --prefix <parte>`. Não coloque outras dependências nem configuração de build na raiz: cada parte tem a sua. Ao criar um script em `web/` ou `api/`, adicione o atalho correspondente na raiz.
 
 ## Comandos (rodar dentro de `web/`)
 
@@ -16,7 +16,7 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio).
 - `npm run typecheck` — só a checagem de tipos
 - `npm run deploy` — build + envio de `web/dist/` para o servidor
 
-Da raiz, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web:typecheck`, `npm run api:dev`). `npm install` na raiz instala as duas partes (o script `install` da raiz roda `web:install` e `api:install`).
+Da raiz, `npm run dev` sobe a API (porta 8080) e o jogo (porta 5173) juntos, com a saída prefixada por `[api]`/`[web]`; Ctrl+C encerra os dois. Para uma parte só, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web:typecheck`, `npm run api:dev`). `npm install` na raiz instala as duas partes (o script `install` da raiz roda `web:install` e `api:install`).
 
 ## Regras fixas
 
@@ -25,6 +25,7 @@ Da raiz, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web
 3. `deltaTime` sempre limitado a `CONFIG.maxDelta` (0.05 s) para não haver salto de física ao trocar de aba.
 4. Números de balanceamento ficam em `web/src/config.ts`, não espalhados pelo código.
 5. O ranking passa pela interface `LeaderboardBackend` (`web/src/leaderboard.ts`): o `RemoteBackend` fala com a `api/` e cai para o `localStorage` se ela falhar. O jogo tem que continuar funcionando sem backend.
+   Nenhuma pontuação é enviada (nem para o `localStorage`) sem sessão de nick + senha (`AuthBackend`, mesmo arquivo).
 6. Justiça do gerador de ondas (`World.spawnRow`): a faixa do caminho (`pathLane`) fica livre nas ondas normais e só
    com obstáculo baixo nas ondas de pulo; ondas de pulo nunca são consecutivas e têm folga de um pulo inteiro antes
    e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.

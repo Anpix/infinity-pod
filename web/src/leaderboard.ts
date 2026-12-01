@@ -20,7 +20,47 @@ export interface NewScore {
 
 export interface LeaderboardBackend {
   top(limit: number): Promise<ScoreEntry[]>;
-  submit(score: NewScore): Promise<ScoreEntry>;
+  submit(score: NewScore, token: string): Promise<ScoreEntry>;
+}
+
+export interface Session {
+  name: string;
+  token: string;
+  expiresAt: number;
+}
+
+export interface LoginResult {
+  session: Session;
+  created: boolean;
+}
+
+export interface AuthBackend {
+  login(name: string, password: string): Promise<LoginResult>;
+  whoami(token: string): Promise<string | null>;
+  logout(token: string): Promise<void>;
+}
+
+export type LoginFailure = 'invalid' | 'wrong-password' | 'rate-limited' | 'offline';
+
+export class LoginError extends Error {
+  constructor(readonly reason: LoginFailure) {
+    super(`login falhou: ${reason}`);
+  }
+}
+
+export class AuthRequiredError extends Error {
+  constructor() {
+    super('é preciso entrar com nick e senha para enviar ao ranking');
+  }
+}
+
+class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    path: string,
+  ) {
+    super(`ranking API ${status} em ${path}`);
+  }
 }
 
 const SEED: ReadonlyArray<Omit<ScoreEntry, 'id' | 'createdAt'>> = [
@@ -49,6 +89,14 @@ function safeSet(key: string, value: string): void {
     localStorage.setItem(key, value);
   } catch {
     /* storage indisponível (modo privado etc.): segue só em memória */
+  }
+}
+
+function safeRemove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* storage indisponível */
   }
 }
 
@@ -121,7 +169,15 @@ class LocalBackend implements LeaderboardBackend {
   }
 }
 
-class RemoteBackend implements LeaderboardBackend {
+function isSession(v: unknown): v is Session {
+  if (typeof v !== 'object' || v === null) return false;
+  const s = v as Record<string, unknown>;
+  return typeof s.name === 'string' && typeof s.token === 'string' && typeof s.expiresAt === 'number';
+}
+
+const bearer = (token: string): HeadersInit => ({ authorization: `Bearer ${token}` });
+
+class RemoteBackend implements LeaderboardBackend, AuthBackend {
   constructor(
     private readonly baseUrl: string,
     private readonly fallback: LeaderboardBackend,
@@ -133,8 +189,39 @@ class RemoteBackend implements LeaderboardBackend {
       headers: { 'content-type': 'application/json', ...init?.headers },
       signal: AbortSignal.timeout(CONFIG.leaderboard.apiTimeoutMs),
     });
-    if (!res.ok) throw new Error(`ranking API ${res.status} em ${path}`);
-    return res.json();
+    if (!res.ok) throw new ApiError(res.status, path);
+    return res.status === 204 ? null : res.json();
+  }
+
+  async login(name: string, password: string): Promise<LoginResult> {
+    let data: unknown;
+    try {
+      data = await this.request('/auth/login', { method: 'POST', body: JSON.stringify({ name, password }) });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) throw new LoginError('invalid');
+      if (err instanceof ApiError && err.status === 401) throw new LoginError('wrong-password');
+      if (err instanceof ApiError && err.status === 429) throw new LoginError('rate-limited');
+      console.warn('[leaderboard] login indisponível:', err);
+      throw new LoginError('offline');
+    }
+    if (!isSession(data)) throw new LoginError('offline');
+    const created = (data as { created?: unknown }).created === true;
+    return { session: { name: data.name, token: data.token, expiresAt: data.expiresAt }, created };
+  }
+
+  async whoami(token: string): Promise<string | null> {
+    try {
+      const data = await this.request('/auth/me', { headers: bearer(token) });
+      const name = (data as { name?: unknown } | null)?.name;
+      return typeof name === 'string' ? name : null;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return null;
+      throw err;
+    }
+  }
+
+  async logout(token: string): Promise<void> {
+    await this.request('/auth/logout', { method: 'POST', headers: bearer(token) });
   }
 
   async top(limit: number): Promise<ScoreEntry[]> {
@@ -148,26 +235,79 @@ class RemoteBackend implements LeaderboardBackend {
     }
   }
 
-  async submit(score: NewScore): Promise<ScoreEntry> {
+  async submit(score: NewScore, token: string): Promise<ScoreEntry> {
     try {
       const data = await this.request('/scores', {
         method: 'POST',
-        body: JSON.stringify({ ...score, name: sanitizeName(score.name) }),
+        headers: bearer(token),
+        body: JSON.stringify({ score: score.score, maxSpeed: score.maxSpeed }),
       });
       if (!isEntry(data)) throw new Error('ranking API: resposta inesperada em POST /scores');
       return data;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) throw new AuthRequiredError();
       console.warn('[leaderboard] usando ranking local:', err);
-      return this.fallback.submit(score);
+      return this.fallback.submit(score, token);
     }
   }
 }
 
-const backend: LeaderboardBackend = new RemoteBackend(CONFIG.leaderboard.apiBase, new LocalBackend());
+const remote = new RemoteBackend(CONFIG.leaderboard.apiBase, new LocalBackend());
+const backend: LeaderboardBackend = remote;
+const auth: AuthBackend = remote;
 
 export const leaderboard = {
   top: (limit: number = CONFIG.leaderboard.top): Promise<ScoreEntry[]> => backend.top(limit),
-  submit: (score: NewScore): Promise<ScoreEntry> => backend.submit(score),
+
+  /** Só envia com sessão: sem nick + senha, nada vai para o ranking (nem o local). */
+  async submit(score: NewScore): Promise<ScoreEntry> {
+    const session = this.getSession();
+    if (!session) throw new AuthRequiredError();
+    try {
+      return await backend.submit({ ...score, name: session.name }, session.token);
+    } catch (err) {
+      if (err instanceof AuthRequiredError) this.clearSession();
+      throw err;
+    }
+  },
+
+  getSession(): Session | null {
+    const raw = safeGet(CONFIG.storage.session);
+    if (!raw) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return isSession(parsed) && parsed.expiresAt > Date.now() ? parsed : null;
+    } catch {
+      return null;
+    }
+  },
+  clearSession(): void {
+    safeRemove(CONFIG.storage.session);
+  },
+
+  async login(name: string, password: string): Promise<LoginResult> {
+    const result = await auth.login(name.trim(), password);
+    safeSet(CONFIG.storage.session, JSON.stringify(result.session));
+    this.setPilot(result.session.name);
+    return result;
+  },
+  async logout(): Promise<void> {
+    const session = this.getSession();
+    this.clearSession();
+    if (session) await auth.logout(session.token).catch((err) => console.warn('[leaderboard] logout:', err));
+  },
+  /** Confere a sessão salva com a API; só a descarta se a API disser que expirou. */
+  async verifySession(): Promise<Session | null> {
+    const session = this.getSession();
+    if (!session) return null;
+    try {
+      if (await auth.whoami(session.token)) return session;
+      this.clearSession();
+      return null;
+    } catch {
+      return session;
+    }
+  },
 
   /** Melhor pontuação pessoal deste navegador. */
   getBest(): number {

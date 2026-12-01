@@ -1,6 +1,8 @@
 @baseUrl = http://127.0.0.1:8080
 @adminToken = {{$dotenv ADMIN_TOKEN}}
 @pilot = TESTE
+@password = segredo
+@token = {{login.response.body.token}}
 
 ###
 
@@ -20,14 +22,35 @@ GET {{baseUrl}}/api/scores/player?name={{pilot}}
 
 ###
 
-POST {{baseUrl}}/api/scores
+# @name login
+POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
   "name": "{{pilot}}",
+  "password": "{{password}}"
+}
+
+###
+
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{token}}
+
+###
+
+POST {{baseUrl}}/api/scores
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
   "score": 12345,
   "maxSpeed": 420
 }
+
+###
+
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{token}}
 
 ###
 
