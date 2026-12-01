@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "install": "npm run web:install && npm run api:install",
+    "deploy": "npm run web:deploy && npm run api:deploy",
     "web:install": "npm --prefix web install",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
