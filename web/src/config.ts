@@ -187,7 +187,6 @@ export const CONFIG = {
   storage: {
     pilot: 'infinitypod.pilot',
     session: 'infinitypod.session',
-    scores: 'infinitypod.scores.v1',
     best: 'infinitypod.best',
     muted: 'infinitypod.muted',
     ship: 'infinitypod.ship',
@@ -195,7 +194,8 @@ export const CONFIG = {
   },
 
   leaderboard: {
-    maxNameLength: 16,
+    minNameLength: 3,
+    maxNameLength: 12,
     minPasswordLength: 4,
     maxPasswordLength: 128,
     keep: 50,
