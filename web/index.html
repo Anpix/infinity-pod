@@ -99,9 +99,22 @@
                 <span class="field-label">Piloto / Nick</span>
                 <input id="pilot" name="pilot" type="text" maxlength="16" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
               </label>
+              <p id="session-bar" class="session-bar hidden">
+                <span>Piloto autenticado neste aparelho.</span>
+                <button id="btn-logout" class="link-btn" type="button">Sair</button>
+              </p>
+              <div id="menu-login" class="menu-login">
+                <label class="field">
+                  <span class="field-label">Senha</span>
+                  <input id="menu-pass" form="menu-auth" name="password" type="password" maxlength="128" autocomplete="current-password" placeholder="para salvar no ranking" />
+                </label>
+                <button id="btn-menu-login" class="btn ghost" type="submit" form="menu-auth">Entrar</button>
+              </div>
+              <p id="menu-auth-error" class="auth-error" role="alert"></p>
 
               <button id="btn-play" class="btn primary" type="submit">Jogar <kbd data-key="Enter" data-pad-action="jump">Enter</kbd></button>
             </form>
+            <form id="menu-auth" hidden></form>
 
             <div class="board">
               <h2>Top 5</h2>
@@ -227,6 +240,22 @@
               <span id="over-time" class="stat-value">0s</span>
             </div>
           </div>
+          <form id="over-auth" class="auth-form hidden" novalidate>
+            <h2>Salvar no ranking</h2>
+            <p class="auth-hint">Entre com nick e senha para registrar a pontuação. Nick novo? A senha que você digitar agora passa a ser a dele.</p>
+            <div class="auth-fields">
+              <label class="field">
+                <span class="field-label">Piloto / Nick</span>
+                <input id="auth-name" name="username" type="text" maxlength="16" autocomplete="username" spellcheck="false" autocapitalize="characters" required />
+              </label>
+              <label class="field">
+                <span class="field-label">Senha</span>
+                <input id="auth-pass" name="password" type="password" maxlength="128" autocomplete="current-password" required />
+              </label>
+            </div>
+            <p id="auth-error" class="auth-error" role="alert"></p>
+            <button id="btn-auth" class="btn primary" type="submit">Entrar e salvar</button>
+          </form>
           <div class="board">
             <h2>
               <span id="over-board-title">Top 3</span>

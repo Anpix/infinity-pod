@@ -442,6 +442,7 @@ export class Game {
     if (this.inputLocked) return;
 
     if (this.state === 'GAMEOVER') {
+      if (typing) return;
       if ((code === 'Space' || code === 'Enter') && !e.repeat) {
         e.preventDefault();
         if (this.clock - this.gameOverAt >= CONFIG.fx.restartLockSeconds) this.start();

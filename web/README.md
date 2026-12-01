@@ -79,7 +79,7 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/audio.ts` | `SoundEngine`: motor contínuo (um timbre por nave, `ENGINE_VOICES`) e efeitos sintetizados |
 | `src/music.ts` | `MusicPlayer`: trilha 16-bit procedural (menu lo-fi animado; corrida de ação em Ré frígio com vinheta de largada e risers; crossfade e "fita parando" na batida), sequenciador look-ahead no relógio de áudio; BPM e volume em `CONFIG.music` |
 | `src/pods/` | As naves: visual e timbre de cada uma (ver `src/pods/README.md`) |
-| `src/leaderboard.ts` | Ranking local com scores iniciais fictícios |
+| `src/leaderboard.ts` | Ranking (API com reserva local) e sessão do piloto (nick + senha) |
 | `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
 | `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
 | `src/controls.ts` | Controles remapeáveis: teclas e botões de cada ação, tipos de controle (Xbox, PS5, PS4, PS2) |
@@ -98,3 +98,5 @@ Quase tudo se calibra em `src/config.ts`:
 - `fx.bloom`: desligue em máquinas fracas.
 
 O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`). O `RemoteBackend` chama a API em `leaderboard.apiBase` (padrão `/api`, sobrescrito por `VITE_API_BASE`) e cai para o `LocalBackend` se ela falhar ou passar de `leaderboard.apiTimeoutMs`. No `npm run dev`, o Vite repassa `/api` para `127.0.0.1:8080`; suba a API com `npm --prefix ../api run dev` para testar o ranking online.
+
+Qualquer pessoa joga, mas a pontuação só é enviada com sessão (nick + senha). Dá para entrar na tela inicial (campo de senha abaixo do nick) ou, sem sessão, no game over, que mostra o formulário "Salvar no ranking": o primeiro login com um nick cria a conta, e os seguintes conferem a senha. Sem login, nada é gravado, nem no `localStorage`. A sessão fica em `storage.session`, é conferida com a API ao abrir o jogo e é descartada quando a API responde 401. Com sessão e a API fora do ar, o envio continua caindo para o `LocalBackend`.
