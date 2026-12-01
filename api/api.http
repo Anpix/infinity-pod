@@ -1,0 +1,35 @@
+@baseUrl = http://127.0.0.1:8080
+@adminToken = {{$dotenv ADMIN_TOKEN}}
+@pilot = TESTE
+
+###
+
+GET {{baseUrl}}/health
+
+###
+
+GET {{baseUrl}}/api/scores
+
+###
+
+GET {{baseUrl}}/api/scores?limit=50
+
+###
+
+GET {{baseUrl}}/api/scores/player?name={{pilot}}
+
+###
+
+POST {{baseUrl}}/api/scores
+Content-Type: application/json
+
+{
+  "name": "{{pilot}}",
+  "score": 12345,
+  "maxSpeed": 420
+}
+
+###
+
+DELETE {{baseUrl}}/api/scores/player?name={{pilot}}
+Authorization: Bearer {{adminToken}}

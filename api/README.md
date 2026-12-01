@@ -1,10 +1,49 @@
 # Infinity Pod — API
 
-Pasta reservada para o backend. Ainda não há código aqui: o jogo em [`../web`](../web/README.md) funciona sozinho,
-com o ranking guardado em `localStorage`.
+API do ranking. Node 24 sem dependências, com SQLite nativo (`node:sqlite`) gravando em `DATA_DIR/ranking.db`. Guarda a melhor pontuação de cada piloto, identificado pelo nome normalizado (maiúsculas, até 16 caracteres).
 
-O ponto de encaixe do lado do jogo já existe: `web/src/leaderboard.ts` usa a interface `LeaderboardBackend`
-(`top()` e `submit()`). Um ranking online entra implementando essa interface com chamadas a esta API e
-trocando a instância `backend` naquele arquivo.
+O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/src/leaderboard.ts`) e usa o `localStorage` como reserva quando ela não responde.
+
+## Endpoints
+
+- **`GET /health`**
+  - Resposta: `{ "ok": true }`
+- **`GET /api/scores?limit=10`**
+  - Resposta: top N (máximo 50), no formato `ScoreEntry` do jogo (`id`, `name`, `score`, `maxSpeed`, `createdAt`).
+- **`GET /api/scores/player?name=X`**
+  - Resposta: melhor pontuação do piloto com a posição (`rank`), ou 404.
+- **`POST /api/scores`**
+  - Corpo: `{ "name", "score", "maxSpeed" }`
+  - Resposta: 201 com a melhor entrada do piloto, `rank` e `isBest` (se esta corrida virou o recorde dele).
+  - Limite: 30 envios por minuto por IP (`X-Forwarded-For`).
+- **`DELETE /api/scores/player?name=X`**
+  - Moderação. Exige `Authorization: Bearer $ADMIN_TOKEN`; sem a variável definida, responde sempre 401.
+
+## Rodar local
+
+```bash
+npm run dev    # http://127.0.0.1:8080, banco em ./data
+```
+
+Com a API rodando, o `npm run dev` de `web/` repassa `/api` para ela.
+
+## Variáveis
+
+- `PORT` (padrão `8080`) e `HOST` (padrão `0.0.0.0`).
+- `DATA_DIR` (padrão `./data`; no container, `/data`, montado no volume `ranking`).
+- `ADMIN_TOKEN`: habilita o `DELETE`.
 
 Segredos e configuração local ficam em `.env` (ignorado pelo git na raiz do repositório).
+
+## Deploy
+
+O `compose.yaml` publica a API em `127.0.0.1:3002`, com `restart: unless-stopped` e limites de 128 MB de RAM, 0,5 vCPU e 64 processos (o total da dupla é 1,5 GB e 1 vCPU). O front continua em `~/www`: o servidor entrega o que existe lá e repassa o resto (`/api/*`, `/health`) para a porta 3002.
+
+```bash
+npm run deploy          # dentro de api/
+npm run api:deploy      # da raiz
+```
+
+O script cria o contexto Docker `startwars` (`ssh://startwars`, o mesmo host do `~/.ssh/config` usado pelo deploy do front) se ele ainda não existir, roda `docker --context startwars compose up -d --build --wait` e só termina quando o healthcheck do container passa. O `ADMIN_TOKEN` vem do ambiente ou de `api/.env` (`ADMIN_TOKEN=<segredo>`); sem ele, o `DELETE` fica desabilitado.
+
+O build roda na máquina do evento (amd64). Depois de um reboot, o Docker da dupla recria o container sozinho. Para simular: `ssh startwars 'systemctl --user restart docker'`.

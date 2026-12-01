@@ -5,8 +5,10 @@ dist-ssr
 *.log
 .vscode/*
 !.vscode/extensions.json
+!.vscode/tasks.json
 .DS_Store
 docs/dupla02.key
+api/data
 
 # segredos/configuração local (web e api)
 .env

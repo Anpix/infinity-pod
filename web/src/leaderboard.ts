@@ -1,9 +1,8 @@
 import { CONFIG } from './config';
 
 /**
- * Ranking 100% local (localStorage), sem backend.
- * A API é assíncrona de propósito: para plugar um backend remoto depois,
- * basta implementar `LeaderboardBackend` e trocar a instância em `backend`.
+ * Ranking online via API (`/api/scores`), com o `localStorage` como reserva
+ * quando a API não responde.
  */
 export interface ScoreEntry {
   id: string;
@@ -122,7 +121,49 @@ class LocalBackend implements LeaderboardBackend {
   }
 }
 
-const backend: LeaderboardBackend = new LocalBackend();
+class RemoteBackend implements LeaderboardBackend {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly fallback: LeaderboardBackend,
+  ) {}
+
+  private async request(path: string, init?: RequestInit): Promise<unknown> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', ...init?.headers },
+      signal: AbortSignal.timeout(CONFIG.leaderboard.apiTimeoutMs),
+    });
+    if (!res.ok) throw new Error(`ranking API ${res.status} em ${path}`);
+    return res.json();
+  }
+
+  async top(limit: number): Promise<ScoreEntry[]> {
+    try {
+      const data = await this.request(`/scores?limit=${limit}`);
+      if (!Array.isArray(data)) throw new Error('ranking API: resposta inesperada em /scores');
+      return data.filter(isEntry);
+    } catch (err) {
+      console.warn('[leaderboard] usando ranking local:', err);
+      return this.fallback.top(limit);
+    }
+  }
+
+  async submit(score: NewScore): Promise<ScoreEntry> {
+    try {
+      const data = await this.request('/scores', {
+        method: 'POST',
+        body: JSON.stringify({ ...score, name: sanitizeName(score.name) }),
+      });
+      if (!isEntry(data)) throw new Error('ranking API: resposta inesperada em POST /scores');
+      return data;
+    } catch (err) {
+      console.warn('[leaderboard] usando ranking local:', err);
+      return this.fallback.submit(score);
+    }
+  }
+}
+
+const backend: LeaderboardBackend = new RemoteBackend(CONFIG.leaderboard.apiBase, new LocalBackend());
 
 export const leaderboard = {
   top: (limit: number = CONFIG.leaderboard.top): Promise<ScoreEntry[]> => backend.top(limit),
