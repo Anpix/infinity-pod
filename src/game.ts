@@ -6,12 +6,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CONFIG, baseSpeedAt, clamp, damp, laneToX, toKmh } from './config';
 import { ParticleSystem, type Fx } from './particles';
 import { Podracer } from './podracer';
+import type { PodVariant } from './pods';
 import { World, platformHeightAt, type Obstacle } from './world';
 import { GamepadInput } from './gamepad';
 import type { SoundEngine } from './audio';
 
 export type GameState = 'MENU' | 'PLAYING' | 'PAUSED' | 'GAMEOVER';
-export type PopupKind = 'near' | 'ring' | 'smash' | 'shield' | 'overdrive' | 'combo';
+export type PopupKind = 'near' | 'ring' | 'smash' | 'shield' | 'overdrive' | 'combo' | 'zone';
 export type FlashKind = 'crash' | 'shield' | 'overdrive' | 'near';
 
 export interface HudData {
@@ -48,6 +49,8 @@ export interface GameCallbacks {
   onGameOver(result: GameResult): void;
   /** Controle pediu para começar a corrida a partir do menu (A / Start). */
   onMenuStart(): void;
+  /** Controle pediu para trocar de nave no menu (-1/+1). */
+  onMenuShip(dir: number): void;
   /** Controle conectado/desconectado. */
   onGamepad(connected: boolean, name: string): void;
 }
@@ -124,7 +127,8 @@ export class Game {
   private trauma = 0;
   private shakeT = 0;
   private viewHeight = 1;
-  private viewWidth = 1;
+  /** Onde a nave deve aparecer no menu (NDC: -1..1), fora do card. */
+  private readonly menuFocus = new THREE.Vector2();
 
   // ponteiro (swipe/tap)
   private pointerId = -1;
@@ -148,7 +152,11 @@ export class Game {
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, 0.5, 3000);
 
-    this.fx = { glow: new ParticleSystem(1400, true), dust: new ParticleSystem(900, false) };
+    this.fx = {
+      glow: new ParticleSystem(1400, true),
+      dust: new ParticleSystem(900, false),
+      ground: new THREE.Color().setRGB(0.72, 0.36, 0.16),
+    };
     this.scene.add(this.fx.dust.points, this.fx.glow.points);
 
     this.world = new World(this.scene, this.renderer, this.fx);
@@ -248,6 +256,16 @@ export class Game {
   }
 
   /** Volta para a tela inicial. */
+  /** Posição de tela (NDC -1..1) onde a nave do menu deve ficar, para não ficar atrás do card. */
+  setMenuFocus(x: number, y: number): void {
+    this.menuFocus.set(clamp(x, -0.9, 0.9), clamp(y, -0.9, 0.9));
+  }
+
+  /** Troca a nave (só visual: física, hitbox e balanceamento não mudam). */
+  setShip(variant: PodVariant): void {
+    this.pod.setVariant(variant);
+  }
+
   toMenu(): void {
     this.world.reset();
     this.pod.reset();
@@ -377,7 +395,6 @@ export class Game {
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.viewHeight = h * ratio;
-    this.viewWidth = w;
   };
 
   private setState(next: GameState): void {
@@ -526,6 +543,7 @@ export class Game {
     switch (this.state) {
       case 'MENU':
         if (a.confirm) this.cb.onMenuStart();
+        else if (a.lane !== 0) this.cb.onMenuShip(a.lane);
         break;
       case 'PLAYING':
         if (a.lane !== 0) this.moveLane(a.lane);
@@ -702,6 +720,9 @@ export class Game {
       hasShield: this.shield,
       overdrive: this.odBlend,
     });
+    // novo setor / anoiteceu: aviso no HUD
+    const note = this.world.takeAnnouncement();
+    if (note) this.cb.onPopup(note, 'zone', 0);
 
     this.handlePlatforms();
     if (this.dead) return;
@@ -957,9 +978,9 @@ export class Game {
         life: 0.3 + Math.random() * 0.3,
         size: 0.8,
         sizeEnd: 2.4 + strength * 1.6,
-        r: 0.72 * tone,
-        g: 0.36 * tone,
-        b: 0.16 * tone,
+        r: this.fx.ground.r * tone,
+        g: this.fx.ground.g * tone,
+        b: this.fx.ground.b * tone,
         alpha: 0.28,
         worldBound: 0.35,
         drag: 1.5,
@@ -1125,13 +1146,18 @@ export class Game {
       const r = 11.5;
       this.camTarget.set(Math.sin(a) * r, 2.7 + Math.sin(this.clock * 0.33) * 0.7, Math.cos(a) * r + 0.6);
       this.lookTarget.set(0, 1.25, -1.2);
-      // em telas largas o card fica à esquerda: desloca o enquadramento para o pod aparecer à direita
-      if (this.camera.aspect > 1.45 && this.viewWidth >= 1100) {
+      // desloca o enquadramento para o pod aparecer na área livre ao lado/acima do card
+      const fx = this.menuFocus.x;
+      const fy = this.menuFocus.y;
+      if (fx !== 0 || fy !== 0) {
         const dx = this.lookTarget.x - this.camTarget.x;
         const dz = this.lookTarget.z - this.camTarget.z;
         const len = Math.hypot(dx, dz) || 1;
-        this.lookTarget.x -= (-dz / len) * 5.4;
-        this.lookTarget.z -= (dx / len) * 5.4;
+        const tanV = Math.tan((this.camera.fov * DEG) / 2);
+        const side = fx * tanV * this.camera.aspect * len;
+        this.lookTarget.x -= (-dz / len) * side;
+        this.lookTarget.z -= (dx / len) * side;
+        this.lookTarget.y -= fy * tanV * len;
       }
       follow = 1.8;
     } else if (this.state === 'GAMEOVER' || this.dead) {

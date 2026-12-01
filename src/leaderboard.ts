@@ -156,4 +156,12 @@ export const leaderboard = {
   setMuted(muted: boolean): void {
     safeSet(CONFIG.storage.muted, muted ? '1' : '0');
   },
+
+  /** Id da nave escolhida (só visual). */
+  getShip(): string | null {
+    return safeGet(CONFIG.storage.ship);
+  },
+  setShip(id: string): void {
+    safeSet(CONFIG.storage.ship, id);
+  },
 };

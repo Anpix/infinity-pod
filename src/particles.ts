@@ -198,6 +198,8 @@ export interface Fx {
   glow: ParticleSystem;
   /** Alpha normal: poeira, fumaça, lascas de rocha. */
   dust: ParticleSystem;
+  /** Cor da poeira levantada do chão; o mundo atualiza conforme o bioma (areia, neve, cinza...). */
+  ground: THREE.Color;
 }
 
 let glowTexture: THREE.CanvasTexture | null = null;

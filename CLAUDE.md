@@ -20,6 +20,13 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio). Ver `README.md` 
    e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.
 7. Código de cores dos obstáculos: âmbar = pulável, rosa/rocha = desviar, ciano = seguro/benefício.
 
+## Biomas
+
+Cada bioma é uma entrada em `BIOMES` (`src/biomes.ts`) com paleta de dia e de noite, um pintor de chão e um construtor
+de trecho lateral. `World` só mistura o que o módulo entrega: não coloque cor de céu/luz direto em `world.ts`.
+Obstáculos são os mesmos em todos os biomas (só a tinta dos pilares e das plataformas muda).
+Para ver um bioma sem esperar: `__game.debugWorld.setBiomeNow('lava', 1)` (0 = dia, 1 = noite).
+
 ## Testes manuais
 
 Em modo dev o jogo fica exposto em `window.__game`:

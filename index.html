@@ -82,28 +82,45 @@
               <span class="field-label">Piloto / Nick</span>
               <input id="pilot" name="pilot" type="text" maxlength="16" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
             </label>
+
+            <div class="ship-picker" role="group" aria-labelledby="ship-label">
+              <div class="ship-head">
+                <span id="ship-label" class="field-label">Nave</span>
+                <span id="ship-dots" class="ship-dots"></span>
+              </div>
+              <div class="ship-row">
+                <button id="ship-prev" class="ship-arrow" type="button" aria-label="Nave anterior" title="Nave anterior (←)">&lsaquo;</button>
+                <div class="ship-info" aria-live="polite">
+                  <b id="ship-name"></b>
+                  <span id="ship-desc"></span>
+                </div>
+                <button id="ship-next" class="ship-arrow" type="button" aria-label="Próxima nave" title="Próxima nave (→)">&rsaquo;</button>
+              </div>
+              <p class="ship-note">Só muda o visual — todas têm a mesma performance.</p>
+            </div>
+
             <button id="btn-play" class="btn primary" type="submit">Jogar <kbd data-key="Enter" data-pad="A">Enter</kbd></button>
           </form>
 
-          <div class="menu-grid">
-            <div class="controls">
-              <h2>Controles</h2>
-              <ul>
-                <li><span class="keys"><kbd>←</kbd><kbd>→</kbd> <i>ou</i> <kbd>A</kbd><kbd>D</kbd></span><span>Trocar de faixa</span></li>
-                <li><span class="keys"><kbd>Espaço</kbd> <kbd>W</kbd> <kbd>↑</kbd></span><span>Pular</span></li>
-                <li><span class="keys"><kbd>↓</kbd> <kbd>S</kbd></span><span>Descer rápido</span></li>
-                <li><span class="keys"><kbd>Shift</kbd> <kbd>E</kbd></span><span>Overdrive (barra ≥ 30%)</span></li>
-                <li><span class="keys"><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pausar</span></li>
-                <li class="pad-row"><span class="keys touch">Controle Xbox</span><span>D-pad/analógico · <b>A</b> pula · <b>X</b>/<b>RT</b> turbo · <b>Start</b> pausa</span></li>
-                <li><span class="keys touch">Toque</span><span>Deslize ← → ↑ ↓</span></li>
-              </ul>
-              <p class="hint"><b class="amber">Âmbar</b>: pule. <b class="pink">Rosa</b> e rocha: desvie. Rampas <b class="cyan">ciano</b> levam às plataformas. Passe colado para <b>NEAR MISS</b>.</p>
-            </div>
-            <div class="board">
-              <h2>Top 5</h2>
-              <ol id="menu-board" class="board-list"></ol>
-            </div>
+          <div class="board">
+            <h2>Top 5</h2>
+            <ol id="menu-board" class="board-list"></ol>
           </div>
+
+          <details class="controls">
+            <summary>Como jogar</summary>
+            <ul>
+              <li><span class="keys"><kbd>←</kbd><kbd>→</kbd> <i>ou</i> <kbd>A</kbd><kbd>D</kbd></span><span>Trocar de faixa</span></li>
+              <li><span class="keys"><kbd>Espaço</kbd> <kbd>W</kbd> <kbd>↑</kbd></span><span>Pular</span></li>
+              <li><span class="keys"><kbd>↓</kbd> <kbd>S</kbd></span><span>Descer rápido</span></li>
+              <li><span class="keys"><kbd>Shift</kbd> <kbd>E</kbd></span><span>Overdrive (barra ≥ 30%)</span></li>
+              <li><span class="keys"><kbd>P</kbd> <kbd>Esc</kbd></span><span>Pausar</span></li>
+              <li class="pad-row"><span class="keys touch">Controle</span><span>D-pad/analógico · <b>A</b> pula · <b>X</b>/<b>RT</b> turbo · <b>Start</b> pausa</span></li>
+              <li><span class="keys touch">Toque</span><span>Deslize ← → ↑ ↓</span></li>
+              <li><span class="keys touch">No menu</span><span><kbd>←</kbd><kbd>→</kbd> ou D-pad trocam a nave</span></li>
+            </ul>
+            <p class="hint"><b class="amber">Âmbar</b>: pule. <b class="pink">Rosa</b> e rocha: desvie. Rampas <b class="cyan">ciano</b> levam às plataformas. Passe colado para <b>NEAR MISS</b>.</p>
+          </details>
         </div>
       </section>
 

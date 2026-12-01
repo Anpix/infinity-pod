@@ -3,6 +3,7 @@ import { CONFIG } from './config';
 import { SoundEngine } from './audio';
 import { Game, type FlashKind, type GameResult, type GameState, type HudData, type PopupKind } from './game';
 import { leaderboard, sanitizeName, type ScoreEntry } from './leaderboard';
+import { POD_VARIANTS } from './pods';
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -52,6 +53,12 @@ const overRings = el('over-rings');
 const overTime = el('over-time');
 const overHops = el('over-hops');
 const padChip = el('pad-chip');
+const shipName = el('ship-name');
+const shipDesc = el('ship-desc');
+const shipDots = el('ship-dots');
+const menuCard = menu.querySelector<HTMLElement>('.menu-card')!;
+const shipPrev = el<HTMLButtonElement>('ship-prev');
+const shipNext = el<HTMLButtonElement>('ship-next');
 const toast = el('toast');
 
 // ---------------------------------------------------------------------------
@@ -284,6 +291,7 @@ async function onGameOver(result: GameResult): Promise<void> {
 function boot(): void {
   let game: Game;
   let startRun: () => void = () => undefined;
+  let cycleShip: (dir: number) => void = () => undefined;
   try {
     game = new Game(canvas, audio, {
       onStateChange,
@@ -292,6 +300,7 @@ function boot(): void {
       onFlash: showFlash,
       onGameOver: (result) => void onGameOver(result),
       onMenuStart: () => startRun(),
+      onMenuShip: (dir) => cycleShip(dir),
       onGamepad,
     });
   } catch (err) {
@@ -302,6 +311,54 @@ function boot(): void {
     console.error(err);
     return;
   }
+
+  // --- escolha de nave (só visual) ---
+  let shipIndex = Math.max(0, POD_VARIANTS.findIndex((v) => v.id === leaderboard.getShip()));
+  const dots = POD_VARIANTS.map((v, i) => {
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'ship-dot';
+    dot.title = v.name;
+    dot.setAttribute('aria-label', `Nave ${v.name}`);
+    dot.addEventListener('click', () => cycleShip(i - shipIndex));
+    shipDots.appendChild(dot);
+    return dot;
+  });
+  const showShip = (): void => {
+    const v = POD_VARIANTS[shipIndex];
+    game.setShip(v);
+    shipName.textContent = v.name;
+    shipDesc.textContent = v.description;
+    dots.forEach((d, i) => d.classList.toggle('on', i === shipIndex));
+  };
+  cycleShip = (dir: number): void => {
+    if (game.currentState !== 'MENU' || dir === 0) return;
+    shipIndex = (shipIndex + dir + POD_VARIANTS.length) % POD_VARIANTS.length;
+    leaderboard.setShip(POD_VARIANTS[shipIndex].id);
+    audio.uiClick();
+    showShip();
+  };
+  showShip();
+  shipPrev.addEventListener('click', () => cycleShip(-1));
+  shipNext.addEventListener('click', () => cycleShip(1));
+
+  // enquadra a nave do menu na maior área livre da tela (ao lado do card ou acima dele)
+  const frameMenu = (): void => {
+    const r = menuCard.getBoundingClientRect();
+    if (r.width === 0) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const areas = [
+      { w: w - r.right, h, cx: (r.right + w) / 2, cy: h / 2 },
+      { w, h: r.top, cx: w / 2, cy: r.top / 2 },
+    ].filter((a) => a.w >= 240 && a.h >= 170);
+    const best = areas.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    game.setMenuFocus(best ? (best.cx / w) * 2 - 1 : 0, best ? 1 - (best.cy / h) * 2 : 0);
+  };
+  new ResizeObserver(frameMenu).observe(menuCard);
+  window.addEventListener('resize', frameMenu);
+  menu.addEventListener('scroll', frameMenu, { passive: true });
+  frameMenu();
 
   pilotInput.value = leaderboard.getPilot();
   syncMuteButton();
@@ -347,6 +404,12 @@ function boot(): void {
     const typing = !!target && target.tagName === 'INPUT';
     if (e.code === 'KeyM' && !typing && !e.repeat) {
       toggleMute();
+      return;
+    }
+    // ← → no menu trocam a nave (exceto digitando o nick)
+    if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !typing && game.currentState === 'MENU') {
+      e.preventDefault();
+      cycleShip(e.code === 'ArrowLeft' ? -1 : 1);
       return;
     }
     // Enter no menu inicia a corrida mesmo sem foco no formulário

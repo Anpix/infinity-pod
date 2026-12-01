@@ -149,6 +149,14 @@ export const CONFIG = {
     hoverHeight: 1.3,
   },
 
+  /** Progressão de cenário: troca de bioma e ciclo de dia/noite (em segundos de corrida). */
+  biome: {
+    seconds: 30,
+    dayNightSeconds: 90,
+    /** Duração do amanhecer/anoitecer. */
+    dayNightFade: 8,
+  },
+
   fx: {
     bloom: true,
     shakeNearMiss: 0.3,
@@ -181,6 +189,7 @@ export const CONFIG = {
     scores: 'infinitypod.scores.v1',
     best: 'infinitypod.best',
     muted: 'infinitypod.muted',
+    ship: 'infinitypod.ship',
   },
 
   leaderboard: {

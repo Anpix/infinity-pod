@@ -38,6 +38,10 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
   só pulando de lado. Em cima há anéis e nenhum obstáculo; bater na lateral é colisão.
 - **Dificuldade**: a velocidade não tem teto prático (rampa infinita depois de 60 s), as ondas ficam mais
   próximas, com menos faixas livres, ondas que obrigam a pular e plataformas dividindo a pista.
+- **Cenários**: a corrida começa sempre no cânion e troca de bioma a cada 30 s (deserto de lama rachada,
+  floresta de sequoias, Lua, lava, interior de nave, neve; o cânion pode voltar). A troca é espacial: o novo
+  cenário nasce no fundo, dentro da neblina, e a fronteira vem até o pod. A cada 90 s alterna dia e noite,
+  com céu, neblina e luzes próprios por bioma.
 - **Near miss ("tirando fina")**: passar na faixa vizinha de um obstáculo dá bônus, carrega o turbo e
   alimenta o combo. O multiplicador cresce com a cadeia: x2 com 1, x3 com 4, x4 com 9… até x9.
 - **Overdrive**: velocidade 1.5x, FOV abre, pontos em dobro e o pod atravessa quebrando obstáculos.
@@ -53,6 +57,8 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/config.ts` | Todo o balanceamento: velocidades, dificuldade, pontuação, hitbox, câmera, cores |
 | `src/podracer.ts` | Modelo procedural do pod, animações, chamas, escudo, explosão |
 | `src/world.ts` | Céu, chão (textura em canvas), paredes, arcos, obstáculos, coletáveis, gerador de ondas |
+| `src/biomes.ts` | Biomas: paletas de dia/noite, textura do chão, cenário lateral e pano de fundo de cada um |
+| `src/procgen.ts` | Helpers procedurais compartilhados (RNG com semente, deslocamento, pintura, merge) |
 | `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
 | `src/audio.ts` | `SoundEngine`: motor contínuo e efeitos sintetizados |
 | `src/leaderboard.ts` | Ranking local com scores iniciais fictícios |
@@ -69,6 +75,7 @@ Quase tudo se calibra em `src/config.ts`:
 - `overdrive.*Charge` / `passivePerSec`: quão rápido a barra de turbo enche.
 - `difficulty.rowGapStart` / `rowGapEnd`: espaçamento entre ondas (em segundos de viagem).
 - `hitbox.forgiveness`: abaixo de 1 perdoa raspões (0.85 = 15% mais generoso).
+- `biome.seconds` / `biome.dayNightSeconds`: ritmo da troca de cenário e do ciclo dia/noite.
 - `fx.bloom`: desligue em máquinas fracas.
 
 O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`); para um ranking online basta

@@ -28,9 +28,9 @@ chamas, feixes, arco, escudo e partículas são os mesmos para todas.
 Com `npm run dev`: <http://localhost:5173/src/pods/showroom.html> — lista as naves, "Todas lado a lado",
 ESPAÇO = turbo. No console: `__hangar.select('vespa')`, `__hangar.all()`, `__hangar.setTurbo(true)`.
 
-## Ligar no jogo (ainda não feito)
+## No jogo
 
-O `Podracer` ainda monta a nave original por conta própria. Para usar uma variação:
-`new Podracer(fx, getPodVariant(id))`, criar os materiais com `createPodKit(variant.palette)` e trocar
-`buildEngine`/`buildCockpit` internos por `variant.buildEngine(side, kit)`/`variant.buildCockpit(kit)`,
-girando todos os `fans` no lugar de `fan`.
+O jogador escolhe a nave no menu (setas ‹ ›, teclas ←/→ ou D-pad); a escolha fica em
+`localStorage` (`CONFIG.storage.ship`). Por baixo: `game.setShip(variant)` → `Podracer.setVariant(variant)`,
+que recria só as malhas de turbinas/cockpit e as cores dos destroços. Chamas, feixes, arco, escudo,
+sombra e partículas são do `Podracer` e iguais para todas. Em dev: `__game.pod.variant` mostra a nave atual.
