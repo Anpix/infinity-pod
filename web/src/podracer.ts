@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, clamp, damp, lerp } from './config';
 import { getGlowTexture, hdr, type Fx } from './particles';
+import { POD_LAYOUT, createPodKit, getPodVariant, type PodKit, type PodVariant } from './pods';
 
 /** Estado por frame que o jogo entrega ao pod. */
 export interface PodFrame {
@@ -25,7 +26,7 @@ export interface PodFrame {
 
 interface EngineRig {
   group: THREE.Group;
-  fan: THREE.Group;
+  fans: THREE.Object3D[];
   fins: THREE.Mesh[];
   flameOuter: THREE.Mesh;
   flameInner: THREE.Mesh;
@@ -41,10 +42,11 @@ interface WreckPiece {
   spin: THREE.Vector3;
 }
 
-const ENGINE_X = 1.18;
-const ENGINE_Z = -1.9;
-const ENGINE_LEN = 2.6;
-const COCKPIT_Z = 2.7;
+// layout fixo compartilhado por todas as variações (src/pods): só o visual muda entre naves
+const ENGINE_X = POD_LAYOUT.engineX;
+const ENGINE_Z = POD_LAYOUT.engineZ;
+const ENGINE_LEN = POD_LAYOUT.engineLen;
+const COCKPIT_Z = POD_LAYOUT.cockpitZ;
 const BINDER_HALF = ENGINE_X - 0.46;
 const BINDER_POINTS = 14;
 
@@ -99,17 +101,17 @@ export class Podracer {
   private readonly wreckPieces: WreckPiece[] = [];
   private readonly fx: Fx;
 
-  private readonly matHull: THREE.MeshStandardMaterial;
-  private readonly matAccent: THREE.MeshStandardMaterial;
-  private readonly matDark: THREE.MeshStandardMaterial;
-  private readonly matCyan: THREE.MeshBasicMaterial;
+  /** Malhas da variação atual (turbinas + cockpit); recriadas em `setVariant`. */
+  private readonly body = new THREE.Group();
+  private readonly flameGeo: THREE.BufferGeometry;
+  private kit!: PodKit;
+  private variantId = '';
   private readonly matBeamCore: THREE.MeshBasicMaterial;
   private readonly matBeamHalo: THREE.MeshBasicMaterial;
   private readonly matBinder: THREE.MeshBasicMaterial;
   private readonly matArc: THREE.LineBasicMaterial;
   private readonly matFlameOuter: THREE.MeshBasicMaterial;
   private readonly matFlameInner: THREE.MeshBasicMaterial;
-  private readonly matNozzleGlow: THREE.MeshBasicMaterial;
   private readonly matEngineGlow: THREE.SpriteMaterial;
   private readonly matHoverGlow: THREE.MeshBasicMaterial;
   private readonly matShadow: THREE.MeshBasicMaterial;
@@ -142,13 +144,9 @@ export class Podracer {
   private grounded = true;
   private floorY = 0;
 
-  constructor(fx: Fx) {
+  constructor(fx: Fx, variant: PodVariant = getPodVariant(null)) {
     this.fx = fx;
 
-    this.matHull = new THREE.MeshStandardMaterial({ color: 0xa8abb3, metalness: 0.7, roughness: 0.36 });
-    this.matAccent = new THREE.MeshStandardMaterial({ color: 0xe0661a, metalness: 0.35, roughness: 0.45 });
-    this.matDark = new THREE.MeshStandardMaterial({ color: 0x1d1e24, metalness: 0.6, roughness: 0.55 });
-    this.matCyan = new THREE.MeshBasicMaterial({ color: hdr(CONFIG.colors.cyan, 1.6) });
     this.matBeamCore = new THREE.MeshBasicMaterial({
       color: hdr(CONFIG.colors.cyan, 1.7),
       transparent: true,
@@ -191,7 +189,6 @@ export class Podracer {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    this.matNozzleGlow = new THREE.MeshBasicMaterial({ color: this.colFlameInnerBase.clone() });
     this.matEngineGlow = new THREE.SpriteMaterial({
       map: getGlowTexture(),
       color: this.colFlameOuterBase.clone(),
@@ -215,9 +212,11 @@ export class Podracer {
       depthWrite: false,
     });
 
-    // --- Turbinas ---
-    this.engines.push(this.buildEngine(-1), this.buildEngine(1));
-    for (const e of this.engines) this.tilt.add(e.group);
+    // --- Turbinas + cockpit (montados pela variação em setVariant) ---
+    this.flameGeo = new THREE.ConeGeometry(1, 1, 12, 1, true);
+    this.flameGeo.rotateX(Math.PI / 2);
+    this.flameGeo.translate(0, 0, 0.5);
+    this.tilt.add(this.body);
 
     // --- Arco de energia entre as turbinas ---
     const binder = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, BINDER_HALF * 2, 6, 1, true), this.matBinder);
@@ -235,9 +234,6 @@ export class Podracer {
       this.tilt.add(beamBetween(from, to, 0.028, this.matBeamCore));
       this.tilt.add(beamBetween(from, to, 0.085, this.matBeamHalo));
     }
-
-    // --- Cockpit ---
-    this.tilt.add(this.buildCockpit());
 
     // --- Escudo defletor ---
     this.shieldMat = new THREE.ShaderMaterial({
@@ -283,113 +279,70 @@ export class Podracer {
 
     // --- Destroços (explosão) ---
     this.buildWreck();
+    this.setVariant(variant);
 
     this.root.add(this.tilt, this.wreck);
     this.root.position.y = CONFIG.pod.hoverHeight;
   }
 
-  private buildEngine(side: number): EngineRig {
-    const group = new THREE.Group();
+  /** Troca o visual da nave. Só malhas e cores mudam; física e efeitos são os mesmos. */
+  setVariant(variant: PodVariant): void {
+    if (variant.id === this.variantId) return;
+    this.variantId = variant.id;
+    this.disposeBody();
+    this.engines.length = 0;
+    this.kit = createPodKit(variant.palette);
+    this.kit.nozzleGlow.color.copy(this.colFlameInnerBase);
+    for (const side of [-1, 1]) {
+      const e = this.buildEngine(variant, side);
+      this.engines.push(e);
+      this.body.add(e.group);
+    }
+    const cockpit = variant.buildCockpit(this.kit);
+    cockpit.position.set(0, -0.12, COCKPIT_Z);
+    this.body.add(cockpit);
+    const mats = [this.kit.hull, this.kit.accent, this.kit.dark];
+    this.wreckPieces.forEach((p, i) => (p.mesh.material = mats[i % mats.length]));
+  }
+
+  get variant(): string {
+    return this.variantId;
+  }
+
+  private disposeBody(): void {
+    const shared = new Set<THREE.Material>([this.matFlameOuter, this.matFlameInner]);
+    this.body.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o.geometry !== this.flameGeo) o.geometry.dispose();
+      const m = o.material as THREE.Material;
+      if (!shared.has(m)) m.dispose();
+    });
+    this.body.clear();
+  }
+
+  /** Turbina da variação + partes comuns a todas as naves (chamas, brilho, ponto de exaustão). */
+  private buildEngine(variant: PodVariant, side: number): EngineRig {
+    const { group, fans, fins } = variant.buildEngine(side, this.kit);
     group.position.set(side * ENGINE_X, 0, ENGINE_Z);
-    const half = ENGINE_LEN / 2;
-
-    const bodyGeo = new THREE.CylinderGeometry(0.4, 0.46, ENGINE_LEN, 16, 1);
-    bodyGeo.rotateX(Math.PI / 2);
-    group.add(new THREE.Mesh(bodyGeo, this.matHull));
-
-    const stripeGeo = new THREE.CylinderGeometry(0.455, 0.468, 0.46, 16, 1, true);
-    stripeGeo.rotateX(Math.PI / 2);
-    const stripe = new THREE.Mesh(stripeGeo, this.matAccent);
-    stripe.position.z = -0.62;
-    group.add(stripe);
-
-    // anel emissivo
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.445, 0.03, 6, 22), this.matCyan);
-    ring.position.z = 0.28;
-    group.add(ring);
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.468, 0.022, 6, 22), this.matCyan);
-    ring2.position.z = -0.95;
-    group.add(ring2);
-
-    // entrada de ar + ventoinha
-    const cowl = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.085, 8, 20), this.matDark);
-    cowl.position.z = -half;
-    group.add(cowl);
-    const intakeGeo = new THREE.CircleGeometry(0.42, 18);
-    intakeGeo.rotateY(Math.PI);
-    const intake = new THREE.Mesh(intakeGeo, new THREE.MeshBasicMaterial({ color: 0x06070a }));
-    intake.position.z = -half + 0.04;
-    group.add(intake);
-
-    const fan = new THREE.Group();
-    fan.position.z = -half - 0.02;
-    const bladeGeo = new THREE.BoxGeometry(0.07, 0.3, 0.02);
-    bladeGeo.translate(0, 0.21, 0);
-    for (let i = 0; i < 9; i++) {
-      const blade = new THREE.Mesh(bladeGeo, this.matHull);
-      blade.rotation.z = (i / 9) * Math.PI * 2;
-      blade.rotation.y = 0.5;
-      fan.add(blade);
-    }
-    const spinnerGeo = new THREE.ConeGeometry(0.13, 0.36, 10);
-    spinnerGeo.rotateX(-Math.PI / 2);
-    const spinner = new THREE.Mesh(spinnerGeo, this.matAccent);
-    spinner.position.z = -0.1;
-    fan.add(spinner);
-    group.add(fan);
-
-    // aletas de freio (abrem no turbo)
-    const fins: THREE.Mesh[] = [];
-    const finGeo = new THREE.BoxGeometry(0.44, 0.04, 0.95);
-    finGeo.translate(0, 0, 0.475);
-    for (let i = 0; i < 3; i++) {
-      const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
-      const pivot = new THREE.Group();
-      pivot.position.set(Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0.42);
-      pivot.rotation.z = a - Math.PI / 2;
-      const fin = new THREE.Mesh(finGeo, i === 0 ? this.matAccent : this.matHull);
-      pivot.add(fin);
-      group.add(pivot);
-      fins.push(fin);
-    }
-
-    // suporte interno (emissor do arco)
-    const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.42), this.matDark);
-    emitter.position.set(-side * 0.44, 0, -0.3);
-    group.add(emitter);
-
-    // bocal + brilho
-    const nozzleGeo = new THREE.CylinderGeometry(0.27, 0.36, 0.42, 14, 1, true);
-    nozzleGeo.rotateX(Math.PI / 2);
-    const nozzleMesh = new THREE.Mesh(nozzleGeo, this.matDark);
-    nozzleMesh.position.z = half + 0.16;
-    group.add(nozzleMesh);
-    const core = new THREE.Mesh(new THREE.CircleGeometry(0.26, 14), this.matNozzleGlow);
-    core.position.z = half + 0.3;
-    group.add(core);
 
     const nozzle = new THREE.Object3D();
-    nozzle.position.z = half + 0.38;
+    nozzle.position.z = POD_LAYOUT.nozzleZ + 0.08;
     group.add(nozzle);
 
-    // chamas
-    const flameGeo = new THREE.ConeGeometry(1, 1, 12, 1, true);
-    flameGeo.rotateX(Math.PI / 2);
-    flameGeo.translate(0, 0, 0.5);
-    const flameOuter = new THREE.Mesh(flameGeo, this.matFlameOuter);
-    const flameInner = new THREE.Mesh(flameGeo, this.matFlameInner);
-    flameOuter.position.z = flameInner.position.z = half + 0.3;
+    const flameOuter = new THREE.Mesh(this.flameGeo, this.matFlameOuter);
+    const flameInner = new THREE.Mesh(this.flameGeo, this.matFlameInner);
+    flameOuter.position.z = flameInner.position.z = POD_LAYOUT.nozzleZ;
     flameOuter.renderOrder = 15;
     flameInner.renderOrder = 16;
     group.add(flameOuter, flameInner);
 
     const glow = new THREE.Sprite(this.matEngineGlow);
-    glow.position.z = half + 0.5;
+    glow.position.z = POD_LAYOUT.nozzleZ + 0.2;
     glow.scale.setScalar(1.6);
     glow.renderOrder = 17;
     group.add(glow);
 
-    return { group, fan, fins, flameOuter, flameInner, glow, nozzle, side, phase: side * 1.7 + 0.4 };
+    return { group, fans, fins, flameOuter, flameInner, glow, nozzle, side, phase: side * 1.7 + 0.4 };
   }
 
   private buildArc(): THREE.Line {
@@ -419,85 +372,6 @@ export class Podracer {
     attr.needsUpdate = true;
   }
 
-  private buildCockpit(): THREE.Group {
-    const g = new THREE.Group();
-    g.position.set(0, -0.12, COCKPIT_Z);
-
-    const hull = new THREE.Mesh(new THREE.SphereGeometry(0.56, 18, 12), this.matAccent);
-    hull.scale.set(0.95, 0.56, 1.95);
-    g.add(hull);
-
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), this.matDark);
-    belly.scale.set(0.9, 0.42, 1.75);
-    belly.position.y = -0.12;
-    g.add(belly);
-
-    const noseGeo = new THREE.ConeGeometry(0.3, 0.9, 10);
-    noseGeo.rotateX(-Math.PI / 2);
-    const nose = new THREE.Mesh(noseGeo, this.matHull);
-    nose.position.set(0, -0.02, -1.15);
-    nose.scale.set(1.2, 0.6, 1);
-    g.add(nose);
-
-    // para-brisa
-    const glass = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({
-        color: 0x10323a,
-        metalness: 0.9,
-        roughness: 0.12,
-        transparent: true,
-        opacity: 0.78,
-      }),
-    );
-    glass.scale.set(0.9, 0.72, 1.35);
-    glass.position.set(0, 0.2, -0.3);
-    g.add(glass);
-
-    // piloto
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf2efe6, metalness: 0.2, roughness: 0.5 }),
-    );
-    helmet.position.set(0, 0.36, 0.22);
-    g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.12), this.matCyan);
-    visor.position.set(0, 0.38, 0.1);
-    g.add(visor);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.14), this.matDark);
-    seat.position.set(0, 0.3, 0.5);
-    seat.rotation.x = 0.25;
-    g.add(seat);
-
-    // estabilizadores
-    for (const side of [-1, 1]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.6), this.matHull);
-      fin.position.set(side * 0.72, 0.02, 0.55);
-      fin.rotation.z = side * 0.35;
-      fin.rotation.y = side * -0.3;
-      g.add(fin);
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.5), this.matCyan);
-      tip.position.set(side * 1.07, 0.15, 0.6);
-      g.add(tip);
-      // conectores dos feixes
-      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), this.matCyan);
-      socket.position.set(side * 0.34, 0.14, -0.75);
-      g.add(socket);
-    }
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.7), this.matAccent);
-    tail.position.set(0, 0.42, 0.85);
-    tail.rotation.x = -0.35;
-    g.add(tail);
-
-    const rearGlow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.13, 12),
-      new THREE.MeshBasicMaterial({ color: hdr(0xff8a3a, 1.1) }),
-    );
-    rearGlow.position.set(0, 0, 1.08);
-    g.add(rearGlow);
-    return g;
-  }
-
   private buildWreck(): void {
     const geos: THREE.BufferGeometry[] = [
       new THREE.CylinderGeometry(0.4, 0.46, 1.2, 10),
@@ -507,9 +381,9 @@ export class Podracer {
       new THREE.TorusGeometry(0.44, 0.08, 6, 12),
       new THREE.BoxGeometry(0.3, 0.3, 0.3),
     ];
-    const mats = [this.matHull, this.matAccent, this.matDark];
+    // materiais vêm da variação (setVariant)
     for (let i = 0; i < 12; i++) {
-      const mesh = new THREE.Mesh(geos[i % geos.length], mats[i % mats.length]);
+      const mesh = new THREE.Mesh(geos[i % geos.length]);
       mesh.visible = false;
       this.wreck.add(mesh);
       this.wreckPieces.push({ mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3() });
@@ -672,13 +546,14 @@ export class Podracer {
     const flameLen = (1.1 + f.speedNorm * 0.7) * (1 + f.overdrive * 1.5);
     this.matFlameOuter.color.lerpColors(this.colFlameOuterBase, this.colFlameOuterTurbo, f.overdrive);
     this.matFlameInner.color.lerpColors(this.colFlameInnerBase, this.colFlameInnerTurbo, f.overdrive);
-    this.matNozzleGlow.color.copy(this.matFlameInner.color).multiplyScalar(0.8);
+    this.kit.nozzleGlow.color.copy(this.matFlameInner.color).multiplyScalar(0.8);
     this.matEngineGlow.color.copy(this.matFlameOuter.color).multiplyScalar(0.16 + f.overdrive * 0.3);
 
     for (const e of this.engines) {
       e.group.position.y = Math.sin(t * 4.4 + e.phase) * 0.05 + Math.sin(t * 11 + e.phase * 2) * 0.012;
       e.group.rotation.z = Math.sin(t * 3.2 + e.phase) * 0.035 - this.roll * 0.12;
-      e.fan.rotation.z -= dt * (24 + f.speedNorm * 30 + f.overdrive * 40) * e.side;
+      const spin = dt * (24 + f.speedNorm * 30 + f.overdrive * 40) * e.side;
+      for (const fan of e.fans) fan.rotation.z -= spin;
       const flare = -(0.1 + f.overdrive * 0.55 + Math.abs(this.roll) * 0.25);
       for (const fin of e.fins) fin.rotation.x += (flare - fin.rotation.x) * damp(8, dt);
 
@@ -763,9 +638,9 @@ export class Podracer {
         life: 0.3 + Math.random() * 0.28,
         size: 0.7 + Math.random() * 0.5,
         sizeEnd: 2.6 + Math.random() * 1.6,
-        r: 0.72 * tone,
-        g: 0.36 * tone,
-        b: 0.16 * tone,
+        r: this.fx.ground.r * tone,
+        g: this.fx.ground.g * tone,
+        b: this.fx.ground.b * tone,
         alpha: 0.2 + f.overdrive * 0.1,
         worldBound: 0.3,
         drag: 0.8,
