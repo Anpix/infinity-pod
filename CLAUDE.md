@@ -24,8 +24,8 @@ Da raiz, `npm run dev` sobe a API (porta 8080) e o jogo (porta 5173) juntos, com
 2. Zero assets externos: modelos, texturas e áudio são sempre 100% procedurais (nada de .glb/.png/.mp3).
 3. `deltaTime` sempre limitado a `CONFIG.maxDelta` (0.05 s) para não haver salto de física ao trocar de aba.
 4. Números de balanceamento ficam em `web/src/config.ts`, não espalhados pelo código.
-5. O ranking passa pela interface `LeaderboardBackend` (`web/src/leaderboard.ts`): o `RemoteBackend` fala com a `api/` e cai para o `localStorage` se ela falhar. O jogo tem que continuar funcionando sem backend.
-   Nenhuma pontuação é enviada (nem para o `localStorage`) sem sessão de nick + senha (`AuthBackend`, mesmo arquivo).
+5. O ranking passa pela interface `LeaderboardBackend` (`web/src/leaderboard.ts`): o `RemoteBackend` fala com a `api/`. Pontuação fica só no servidor (regra do evento): sem API, o jogo continua funcionando, mas sem ranking, e nada é gravado no `localStorage`.
+   Nenhuma pontuação é enviada sem sessão de nick + senha (`AuthBackend`, mesmo arquivo) e sem o bilhete da partida (`POST /api/runs`, pedido quando a corrida começa).
 6. Justiça do gerador de ondas (`World.spawnRow`): a faixa do caminho (`pathLane`) fica livre nas ondas normais e só
    com obstáculo baixo nas ondas de pulo; ondas de pulo nunca são consecutivas e têm folga de um pulo inteiro antes
    e depois; plataformas só nas faixas ±2/±1. Qualquer padrão novo precisa manter essas garantias.

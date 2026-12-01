@@ -4,6 +4,7 @@ import { Game, type FlashKind, type GameResult, type GameState, type HudData, ty
 import {
   AuthRequiredError,
   LoginError,
+  ScoreRejectedError,
   leaderboard,
   sanitizeName,
   type NewScore,
@@ -163,13 +164,17 @@ function boardRow(entry: ScoreEntry, position: number, highlight: boolean): HTML
   return li;
 }
 
+function renderBoardMessage(target: HTMLElement, text: string): void {
+  const li = document.createElement('li');
+  li.className = 'empty';
+  li.textContent = text;
+  target.replaceChildren(li);
+}
+
 function renderBoard(target: HTMLElement, entries: ScoreEntry[], limit: number, highlightId?: string): void {
   target.replaceChildren();
   if (entries.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = t('Nenhuma corrida registrada ainda.');
-    target.appendChild(li);
+    renderBoardMessage(target, t('Nenhuma corrida registrada ainda.'));
     return;
   }
   entries.slice(0, limit).forEach((entry, i) => target.appendChild(boardRow(entry, i + 1, entry.id === highlightId)));
@@ -195,9 +200,38 @@ function renderOverBoard(): void {
   overBoardToggle.classList.toggle('hidden', overEntries.length <= overPreview);
 }
 
+/** Busca o ranking do game over e mostra recolhido; `highlightId` é a pontuação recém-salva do jogador. */
+async function loadOverBoard(highlightId?: string): Promise<void> {
+  overEntryId = highlightId;
+  overExpanded = false;
+  try {
+    overEntries = await leaderboard.top(CONFIG.leaderboard.keep);
+    renderOverBoard();
+  } catch (err) {
+    console.warn('[leaderboard]', err);
+    overEntries = [];
+    overBoardToggle.classList.add('hidden');
+    renderBoardMessage(overBoard, t('Ranking online indisponível no momento.'));
+  }
+}
+
+async function loadBoard(target: HTMLElement, fetchLimit: number, showLimit: number, highlightId?: string): Promise<void> {
+  try {
+    renderBoard(target, await leaderboard.top(fetchLimit), showLimit, highlightId);
+  } catch (err) {
+    console.warn('[leaderboard]', err);
+    renderBoardMessage(target, t('Ranking online indisponível no momento.'));
+  }
+}
+
 async function refreshMenuBoard(): Promise<void> {
-  const top = await leaderboard.top(CONFIG.leaderboard.menuPreview);
-  renderBoard(menuBoard, top, CONFIG.leaderboard.menuPreview);
+  await loadBoard(menuBoard, CONFIG.leaderboard.menuPreview, CONFIG.leaderboard.menuPreview);
+}
+
+function submitFailureMessage(err: unknown): string {
+  return err instanceof ScoreRejectedError
+    ? t('Pontuação recusada pelo servidor.')
+    : t('Ranking online indisponível: a pontuação não foi salva.');
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +411,7 @@ function onStateChange(state: GameState, previous: GameState): void {
   btnPause.classList.toggle('hidden', state !== 'PLAYING');
 
   if (state === 'PLAYING' && previous !== 'PAUSED') {
+    leaderboard.beginRun();
     resetHudCache();
     popups.replaceChildren();
     canvas.focus({ preventScroll: true });
@@ -427,7 +462,9 @@ function loginMessage(err: unknown): string {
   if (!(err instanceof LoginError)) return t('Não foi possível entrar agora. Tente de novo.');
   switch (err.reason) {
     case 'invalid':
-      return t('Informe o nick e uma senha de {min} a {max} caracteres.', {
+      return t('Use um nick de {minName} a {maxName} caracteres e uma senha de {min} a {max}.', {
+        minName: CONFIG.leaderboard.minNameLength,
+        maxName: CONFIG.leaderboard.maxNameLength,
         min: CONFIG.leaderboard.minPasswordLength,
         max: CONFIG.leaderboard.maxPasswordLength,
       });
@@ -441,8 +478,14 @@ function loginMessage(err: unknown): string {
 }
 
 async function tryLogin(name: string, password: string, errorEl: HTMLElement, button: HTMLButtonElement): Promise<Session | null> {
-  const { minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
-  if (!name.trim() || password.length < minPasswordLength || password.length > maxPasswordLength) {
+  const { minNameLength, maxNameLength, minPasswordLength, maxPasswordLength } = CONFIG.leaderboard;
+  const nick = name.replace(/\s+/g, ' ').trim();
+  if (
+    nick.length < minNameLength ||
+    nick.length > maxNameLength ||
+    password.length < minPasswordLength ||
+    password.length > maxPasswordLength
+  ) {
     errorEl.textContent = loginMessage(new LoginError('invalid'));
     return null;
   }
@@ -470,10 +513,7 @@ async function onMenuLogin(): Promise<void> {
 
 async function submitAndShow(score: NewScore): Promise<void> {
   const entry = await leaderboard.submit(score);
-  overEntries = await leaderboard.top(CONFIG.leaderboard.keep);
-  overEntryId = entry.id;
-  overExpanded = false;
-  renderOverBoard();
+  await loadOverBoard(entry.id);
 }
 
 async function onAuthSubmit(): Promise<void> {
@@ -489,8 +529,11 @@ async function onAuthSubmit(): Promise<void> {
     if (err instanceof AuthRequiredError) {
       syncSessionUi();
       askLogin(score);
+      authError.textContent = t('Não foi possível salvar a pontuação. Entre de novo.');
+      return;
     }
-    authError.textContent = t('Não foi possível salvar a pontuação. Entre de novo.');
+    showToast(submitFailureMessage(err));
+    await loadOverBoard();
   }
 }
 
@@ -506,22 +549,27 @@ async function onGameOver(result: GameResult): Promise<void> {
   overRecord.classList.toggle('hidden', !isRecord);
 
   hideAuthForm();
-  const score: NewScore = { name: pilotInput.value, score: result.score, maxSpeed: result.maxKmh };
+  const runId = await leaderboard.takeRun();
+  const score: NewScore = { name: pilotInput.value, score: result.score, maxSpeed: result.maxKmh, runId };
   if (leaderboard.getSession()) {
     try {
       await submitAndShow(score);
       return;
     } catch (err) {
-      if (!(err instanceof AuthRequiredError)) throw err;
-      syncSessionUi();
+      if (err instanceof AuthRequiredError) {
+        syncSessionUi();
+      } else {
+        showToast(submitFailureMessage(err));
+        await loadOverBoard();
+        return;
+      }
     }
   }
-  if (result.score > 0) askLogin(score);
-  // sem sessão a pontuação ainda não entrou no ranking: mostra só o pódio
-  overEntries = await leaderboard.top(CONFIG.leaderboard.keep);
-  overEntryId = undefined;
-  overExpanded = false;
-  renderOverBoard();
+  if (result.score > 0) {
+    if (runId) askLogin(score);
+    else showToast(submitFailureMessage(null));
+  }
+  await loadOverBoard();
 }
 
 // ---------------------------------------------------------------------------

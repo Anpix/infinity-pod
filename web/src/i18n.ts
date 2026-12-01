@@ -145,7 +145,11 @@ const EN: Record<string, string> = {
 
   // ---- login ----
   'Não foi possível entrar agora. Tente de novo.': 'Could not sign in right now. Try again.',
-  'Informe o nick e uma senha de {min} a {max} caracteres.': 'Enter your nick and a password of {min} to {max} characters.',
+  'Use um nick de {minName} a {maxName} caracteres e uma senha de {min} a {max}.':
+    'Use a nick of {minName} to {maxName} characters and a password of {min} to {max}.',
+  'Ranking online indisponível no momento.': 'Online leaderboard unavailable right now.',
+  'Pontuação recusada pelo servidor.': 'Score rejected by the server.',
+  'Ranking online indisponível: a pontuação não foi salva.': 'Online leaderboard unavailable: your score was not saved.',
   'Senha incorreta para este nick. Se o nick não for seu, escolha outro.':
     'Wrong password for this nick. If the nick is not yours, pick another.',
   'Muitas tentativas. Espere um minuto e tente de novo.': 'Too many attempts. Wait a minute and try again.',

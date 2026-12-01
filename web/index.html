@@ -9,7 +9,7 @@
     <!-- o CSS fica aqui (e não importado pelo JS) para a página nunca ser pintada sem estilo;
          o #app só aparece quando o main.ts termina de traduzir o HTML e marca <html class="ready"> -->
     <style>
-      html { background: #140907; }
+      html, body { margin: 0; height: 100%; background: #140907; }
       html:not(.ready) #app { visibility: hidden; }
     </style>
     <link rel="stylesheet" href="/src/style.css" />
@@ -104,7 +104,7 @@
             <form id="start-form" autocomplete="off">
               <label class="field">
                 <span class="field-label">Piloto / Nick</span>
-                <input id="pilot" name="pilot" type="text" maxlength="16" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
+                <input id="pilot" name="pilot" type="text" maxlength="12" placeholder="SEU NICK" spellcheck="false" autocapitalize="characters" />
               </label>
               <p id="session-bar" class="session-bar hidden">
                 <span>Piloto autenticado neste aparelho.</span>
@@ -261,7 +261,7 @@
             <div class="auth-fields">
               <label class="field">
                 <span class="field-label">Piloto / Nick</span>
-                <input id="auth-name" name="username" type="text" maxlength="16" autocomplete="username" spellcheck="false" autocapitalize="characters" required />
+                <input id="auth-name" name="username" type="text" minlength="3" maxlength="12" autocomplete="username" spellcheck="false" autocapitalize="characters" required />
               </label>
               <label class="field">
                 <span class="field-label">Senha</span>
