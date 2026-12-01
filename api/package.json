@@ -1,0 +1,15 @@
+{
+  "name": "infinity-pod-api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch server.js",
+    "deploy": "npm run deploy:context && docker --context startwars compose up -d --build --wait",
+    "deploy:context": "docker context inspect startwars >/dev/null 2>&1 || docker context create startwars --docker host=ssh://startwars"
+  }
+}

@@ -198,6 +198,8 @@ export const CONFIG = {
     keep: 50,
     top: 10,
     menuPreview: 5,
+    apiBase: import.meta.env.VITE_API_BASE ?? '/api',
+    apiTimeoutMs: 4000,
   },
 } as const;
 
