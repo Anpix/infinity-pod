@@ -1,0 +1,54 @@
+START() WARS — acesso da dupla02
+================================
+
+Seu endereço : https://dupla02.184-194-31-153.sslip.io/
+Sua porta    : 3002   (tudo o que chega no seu endereço vai para ela)
+Máquina      : 184.194.31.153   (usuário dupla02)
+Chave        : arquivo "dupla02" deste pacote. É só de vocês: não repassem a outras duplas.
+
+A REGRA É UMA SÓ
+Coloquem no ar o que quiserem, na tecnologia que quiserem, desde que:
+  1. respondam HTTP na porta 3002;
+  2. voltem sozinhos depois de um reboot da máquina (a banca reinicia tudo após o code freeze);
+  3. guardem os dados em disco (volume do Docker ou ~/data), não só na memória.
+
+1. GUARDAR A CHAVE
+   Mac/Linux:
+     mkdir -p ~/.ssh && cp dupla02 ~/.ssh/startwars-dupla02 && chmod 600 ~/.ssh/startwars-dupla02
+   Windows (PowerShell):
+     copy dupla02 $env:USERPROFILE\.ssh\startwars-dupla02
+     icacls "$env:USERPROFILE\.ssh\startwars-dupla02" /inheritance:r /grant:r "$($env:USERNAME):(R)"
+   (O SSH recusa a chave se outros usuários do computador puderem lê-la.)
+
+2. CRIAR O ATALHO — acrescentem ao arquivo ~/.ssh/config (Windows: %USERPROFILE%\.ssh\config):
+     Host startwars
+       HostName 184.194.31.153
+       User dupla02
+       IdentityFile ~/.ssh/startwars-dupla02
+
+3. TESTAR O ACESSO (antes do evento, da rede onde vão trabalhar)
+     ssh startwars
+   Deve abrir um terminal. As instruções completas estão lá:  cat ~/LEIAME.md
+
+4. PUBLICAR — escolham o jeito que preferirem
+   a) Docker Compose na máquina: entrem com "ssh startwars", tragam o projeto
+      (git clone) e rodem:  docker compose up -d --build
+   b) Docker direto do seu computador (precisa do Docker instalado aí):
+        docker context create startwars --docker "host=ssh://startwars"
+        docker --context startwars compose up -d --build
+      O build roda na máquina (Linux amd64). Imagem gerada num Mac M1/M2/M3
+      precisa de --platform linux/amd64.
+   c) Sem Docker, em qualquer linguagem:  mise use -g <linguagem>  (node@22, go@1.23,
+      java@21, python@3.12, bun, ...) e um ~/app/start.sh. Detalhes no LEIAME.md.
+   d) Só arquivos (HTML, JS, CSS):
+        rsync -av --delete ./dist/ startwars:www/
+        ssh startwars 'chmod -R a+rX www'
+
+   No Docker, publiquem a porta assim:  ports: ["127.0.0.1:3002:<porta do container>"]
+   e usem  restart: unless-stopped  para voltar sozinho depois do reboot.
+
+LIMITES E REGRAS
+  - 1,5 GB de RAM e 1 vCPU para tudo o que vocês rodam (containers, builds, VS Code); sem sudo.
+  - Disco compartilhado: limpem imagens velhas com  docker system prune.
+  - Usem só a sua porta (3002). Ocupar a porta ou a área de outra dupla,
+    ou derrubar a máquina, desclassifica a dupla.
