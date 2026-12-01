@@ -7,7 +7,7 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio).
 - `web/` — o jogo (tudo o que existe hoje). Ver `web/README.md` para a estrutura do código.
 - `api/` — API do ranking (Node 24 + `node:sqlite`, sem dependências, em container). Ver `api/README.md`.
 - Raiz — apenas o que é compartilhado: `.gitignore`, `CLAUDE.md`, `.claude/`, `docs/` e um `package.json` só de atalhos.
-  O `package.json` da raiz não tem dependências: cada script `<parte>:<script>` apenas repassa para o `package.json` da parte com `npm --prefix <parte>`. Não coloque `node_modules` nem configuração de build na raiz: cada parte tem a sua. Ao criar um script em `web/` ou `api/`, adicione o atalho correspondente na raiz.
+  O `package.json` da raiz só tem uma devDependency, o `concurrently` (para o `npm run dev` subir as duas partes): cada script `<parte>:<script>` apenas repassa para o `package.json` da parte com `npm --prefix <parte>`. Não coloque outras dependências nem configuração de build na raiz: cada parte tem a sua. Ao criar um script em `web/` ou `api/`, adicione o atalho correspondente na raiz.
 
 ## Comandos (rodar dentro de `web/`)
 
@@ -16,7 +16,7 @@ Corrida infinita 3D (Vite + TypeScript + Three.js + Web Audio).
 - `npm run typecheck` — só a checagem de tipos
 - `npm run deploy` — build + envio de `web/dist/` para o servidor
 
-Da raiz, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web:typecheck`, `npm run api:dev`). `npm install` na raiz instala as duas partes (o script `install` da raiz roda `web:install` e `api:install`).
+Da raiz, `npm run dev` sobe a API (porta 8080) e o jogo (porta 5173) juntos, com a saída prefixada por `[api]`/`[web]`; Ctrl+C encerra os dois. Para uma parte só, use `npm run web:<script>` ou `npm run api:<script>` (ex.: `npm run web:typecheck`, `npm run api:dev`). `npm install` na raiz instala as duas partes (o script `install` da raiz roda `web:install` e `api:install`).
 
 ## Regras fixas
 
