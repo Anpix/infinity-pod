@@ -1,7 +1,10 @@
 /**
  * SoundEngine: todo o áudio é sintetizado em tempo real com a Web Audio API (zero arquivos).
  * O AudioContext só é criado em `init()`, que deve ser chamado dentro de um gesto do usuário.
+ * A trilha (`music.ts`) também nasce em `init()`, num bus próprio ligado ao master.
  */
+import { MusicPlayer, type MusicMode } from './music';
+
 type OscType = 'sine' | 'square' | 'sawtooth' | 'triangle';
 
 interface ToneOptions {
@@ -28,17 +31,18 @@ interface NoiseOptions {
 /** Curva de um parâmetro do motor: [parado, + por velocidade (0..1), + no turbo (0..1)]. */
 type Curve = readonly [number, number, number];
 
-/** Motor "falhado": em vez de contínuo, o ronco sai em batidas num padrão irregular (tuc... tuc.tuc). */
+/** Motor "em batidas": em vez de contínuo, o ronco sai em golpes separados (toc.. toc.. toc). */
 interface EnginePulse {
-  /** Duração relativa de cada batida do ciclo (a média deve ficar perto de 1). */
+  /** Duração relativa de cada batida do ciclo; `[1]` = batida regular (a média deve ficar perto de 1). */
   pattern: readonly number[];
   /** Batidas por segundo. */
   rate: Curve;
   /** Volume entre as batidas (0 = silêncio total) e quanto o turbo preenche esse vão. */
   floor: number;
   floorOverdrive: number;
-  /** Fração da batida que o som leva para cair. */
+  /** Fração da batida que o som leva para cair, limitada a `tail` segundos (batida seca). */
   decay: number;
+  tail: number;
   /** Queda de tom no início de cada batida, em cents (o "t" do tuc). */
   kick: number;
   /** Volume do estalo de ruído em cada batida. */
@@ -106,7 +110,7 @@ export const ENGINE_VOICES: Record<EngineVoiceId, EngineVoice> = {
     wind: 1,
     gain: 1,
   },
-  // motor grande e falhado: batidas graves em ciclo irregular (tuc... tuc.tuc), que emendam com a velocidade
+  // motor grande em batidas regulares: toc.. toc.. toc a ~240 por minuto parado, acelerando com a velocidade
   trapaceiro: {
     waves: ['sawtooth', 'square', 'square'],
     mix: [0.4, 0.22, 0.34],
@@ -125,11 +129,12 @@ export const ENGINE_VOICES: Record<EngineVoiceId, EngineVoice> = {
     wind: 0.6,
     gain: 1.4,
     pulse: {
-      pattern: [1.5, 0.72, 0.78],
-      rate: [5.5, 7, 9],
-      floor: 0.1,
+      pattern: [1],
+      rate: [4, 5, 6],
+      floor: 0.14,
       floorOverdrive: 0.25,
       decay: 0.7,
+      tail: 0.2,
       kick: 900,
       click: 0.16,
     },
@@ -279,7 +284,7 @@ interface EngineNodes {
   throb: GainNode;
   lfo: OscillatorNode;
   lfoDepth: GainNode;
-  /** Abre e fecha nas batidas dos motores falhados; fica em 1 nos contínuos. */
+  /** Abre e fecha nas batidas dos motores em batidas; fica em 1 nos contínuos. */
   gate: GainNode;
   click: GainNode | null;
   whine: OscillatorNode;
@@ -301,8 +306,18 @@ export class SoundEngine {
   private nextBeat = 0;
   private beat = 0;
 
+  // trilha sonora (o modo pode ser escolhido antes de `init()`)
+  private music: MusicPlayer | null = null;
+  private musicMode: MusicMode = 'menu';
+
   private muted: boolean;
   private readonly volume = 0.8;
+
+  // volumes ajustáveis nas configurações (0..1): motor da nave e trilha, cada um no seu bus
+  private engineBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private engineVolume = 1;
+  private musicVolume = 1;
 
   constructor(muted = false) {
     this.muted = muted;
@@ -356,8 +371,48 @@ export class SoundEngine {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.noiseBuffer = buffer;
 
-    this.engine = this.buildEngine(ctx, master, ENGINE_VOICES[this.voiceId]);
+    const engineBus = ctx.createGain();
+    engineBus.gain.value = SoundEngine.volumeGain(this.engineVolume);
+    engineBus.connect(master);
+    this.engineBus = engineBus;
+    this.engine = this.buildEngine(ctx, engineBus, ENGINE_VOICES[this.voiceId]);
+
+    const musicBus = ctx.createGain();
+    musicBus.gain.value = SoundEngine.volumeGain(this.musicVolume);
+    musicBus.connect(master);
+    this.musicBus = musicBus;
+    this.music = new MusicPlayer(ctx, musicBus, buffer);
+    this.music.setMuted(this.muted);
+    this.music.setMode(this.musicMode);
     if (ctx.state === 'suspended') void ctx.resume();
+  }
+
+  /** O ouvido percebe volume em escala logarítmica: a curva quadrática deixa o controle deslizante uniforme. */
+  private static volumeGain(volume: number): number {
+    const v = Math.min(1, Math.max(0, volume));
+    return v * v;
+  }
+
+  /** Volume do motor da nave, 0..1 (1 = mixagem original). Pode ser chamado antes de `init()`. */
+  setEngineVolume(volume: number): void {
+    this.engineVolume = volume;
+    if (this.ctx && this.engineBus) {
+      this.engineBus.gain.setTargetAtTime(SoundEngine.volumeGain(volume), this.ctx.currentTime, 0.03);
+    }
+  }
+
+  /** Volume da trilha sonora, 0..1 (1 = mixagem original). Pode ser chamado antes de `init()`. */
+  setMusicVolume(volume: number): void {
+    this.musicVolume = volume;
+    if (this.ctx && this.musicBus) {
+      this.musicBus.gain.setTargetAtTime(SoundEngine.volumeGain(volume), this.ctx.currentTime, 0.03);
+    }
+  }
+
+  /** Troca o tema da trilha com crossfade. Pode ser chamado antes de `init()` (vale quando o áudio nascer). */
+  setMusic(mode: MusicMode): void {
+    this.musicMode = mode;
+    this.music?.setMode(mode);
   }
 
   /** Troca o timbre do motor (uma nave = um timbre). Pode ser chamado antes de `init()`. */
@@ -365,7 +420,7 @@ export class SoundEngine {
     if (id === this.voiceId) return;
     this.voiceId = id;
     const ctx = this.ctx;
-    if (!ctx || !this.master) return;
+    if (!ctx || !this.engineBus) return;
     const old = this.engine;
     if (old) {
       // some rápido e para depois, para não estalar
@@ -375,7 +430,7 @@ export class SoundEngine {
       for (const src of old.sources) src.stop(t + 0.25);
       window.setTimeout(() => old.out.disconnect(), 500);
     }
-    this.engine = this.buildEngine(ctx, this.master, ENGINE_VOICES[id]);
+    this.engine = this.buildEngine(ctx, this.engineBus, ENGINE_VOICES[id]);
   }
 
   private buildEngine(ctx: AudioContext, out: AudioNode, v: EngineVoice): EngineNodes {
@@ -437,7 +492,7 @@ export class SoundEngine {
 
     const sources: AudioScheduledSourceNode[] = [oscA, oscB, oscSub, whine, lfo, wind];
 
-    // estalo de cada batida (só nos motores falhados)
+    // estalo de cada batida (só nos motores em batidas)
     let click: GainNode | null = null;
     if (v.pulse) {
       const tick = ctx.createBufferSource();
@@ -476,17 +531,17 @@ export class SoundEngine {
     };
   }
 
-  /** Agenda as próximas batidas do motor falhado um pouco à frente do relógio de áudio. */
+  /** Agenda as próximas batidas do motor em batidas um pouco à frente do relógio de áudio. */
   private schedulePulses(e: EngineNodes, p: EnginePulse, rate: number, overdrive: number, now: number): void {
     if (this.nextBeat < now) this.nextBeat = now + 0.02;
     const floor = Math.min(0.85, p.floor + overdrive * p.floorOverdrive);
     const attack = 0.006;
     while (this.nextBeat < now + 0.12) {
       const at = this.nextBeat;
-      // leve irregularidade em cima do padrão: motor "tossindo", não metrônomo
-      const step = (p.pattern[this.beat % p.pattern.length] / rate) * (0.94 + Math.random() * 0.12);
+      // irregularidade mínima em cima do padrão: motor, não metrônomo
+      const step = (p.pattern[this.beat % p.pattern.length] / rate) * (0.97 + Math.random() * 0.06);
       this.beat++;
-      const decay = Math.max(0.02, step * p.decay - attack);
+      const decay = Math.max(0.02, Math.min(p.tail, step * p.decay) - attack);
       e.gate.gain.setValueAtTime(floor, at);
       e.gate.gain.linearRampToValueAtTime(1, at + attack);
       e.gate.gain.exponentialRampToValueAtTime(floor, at + attack + decay);
@@ -506,6 +561,7 @@ export class SoundEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    this.music?.setMuted(muted);
     if (this.ctx && this.master) {
       this.master.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.03);
     }
@@ -533,6 +589,8 @@ export class SoundEngine {
     const ctx = this.ctx;
     const e = this.engine;
     if (!ctx || !e) return;
+    // a trilha acompanha a corrida: velocidade e turbo abrem o filtro e reforçam o arpejo
+    this.music?.setDrive(speed, overdrive);
     const v = ENGINE_VOICES[this.voiceId];
     const t = ctx.currentTime;
     const k = 0.07;

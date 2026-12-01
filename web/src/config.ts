@@ -169,6 +169,39 @@ export const CONFIG = {
     restartLockSeconds: 0.6,
   },
 
+  /** Trilha procedural (`src/music.ts`): bus próprio, mixado abaixo dos efeitos. */
+  music: {
+    /** Volume do bus de música (o master e o mudo continuam valendo). */
+    volume: 0.24,
+    menuBpm: 92,
+    runBpm: 152,
+    /** Swing nas semicolcheias ímpares, em fração do passo (0 = reto). */
+    menuSwing: 0.16,
+    runSwing: 0,
+    /** Crossfade entre os temas (s). */
+    crossfade: 1.6,
+    /** Na largada a vinheta entra na hora e o tema anterior some por baixo dela nesse tempo (s). */
+    startFade: 0.5,
+    /** Passa-baixa de cada tema (Hz). Na corrida o filtro abre com a velocidade e o turbo. */
+    menuCutoff: 3000,
+    runCutoff: 3400,
+    runCutoffSpeed: 1600,
+    runCutoffOverdrive: 3200,
+    /** Game over: o tema do menu volta abafado e mais baixo. */
+    gameoverCutoff: 600,
+    gameoverGain: 0.6,
+    /** Na batida o tema da corrida "para a fita" (o tom despenca) nesse tempo. */
+    tapeStopSeconds: 0.9,
+    /** Wobble de fita (cents) por tema, saturação suave e chiado de fundo do menu. */
+    menuWow: 10,
+    runWow: 3,
+    saturation: 1.6,
+    hiss: 0.01,
+    /** Sequenciador: intervalo do timer (ms) e quanto agenda à frente no relógio de áudio (s). */
+    tickMs: 25,
+    lookahead: 0.12,
+  },
+
   colors: {
     fog: 0xe58a4c,
     skyHorizon: 0xe58a4c,
@@ -191,6 +224,9 @@ export const CONFIG = {
     muted: 'infinitypod.muted',
     ship: 'infinitypod.ship',
     biome: 'infinitypod.biome',
+    controls: 'infinitypod.controls.v1',
+    volumeShip: 'infinitypod.volume.ship',
+    volumeMusic: 'infinitypod.volume.music',
   },
 
   leaderboard: {
@@ -198,6 +234,8 @@ export const CONFIG = {
     keep: 50,
     top: 10,
     menuPreview: 5,
+    /** Linhas do ranking na tela de fim de corrida antes de expandir (o jogador aparece sempre). */
+    overPreview: 3,
     apiBase: import.meta.env.VITE_API_BASE ?? '/api',
     apiTimeoutMs: 4000,
   },

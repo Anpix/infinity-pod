@@ -213,4 +213,14 @@ export const leaderboard = {
   setBiome(id: string): void {
     safeSet(CONFIG.storage.biome, id);
   },
+
+  /** Volume (0..100) do motor da nave ou da música; 100 se nunca foi ajustado. */
+  getVolume(kind: 'ship' | 'music'): number {
+    const raw = safeGet(kind === 'ship' ? CONFIG.storage.volumeShip : CONFIG.storage.volumeMusic);
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 100;
+  },
+  setVolume(kind: 'ship' | 'music', value: number): void {
+    safeSet(kind === 'ship' ? CONFIG.storage.volumeShip : CONFIG.storage.volumeMusic, String(value));
+  },
 };

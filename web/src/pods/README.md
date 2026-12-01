@@ -6,7 +6,7 @@ Cada arquivo aqui é uma nave. **Só o visual e o som do motor mudam**: física,
 | id | nome | visual | motor (`voice`) |
 |---|---|---|---|
 | `classic` | Infinity | a original do jogo (referência) | ronco de serra com pulsação rápida |
-| `trapaceiro` | Trapaceiro | motores laranja abertos em X, grelhas pretas, miolo exposto | falhado: batidas em ciclo irregular (tuc... tuc.tuc) |
+| `trapaceiro` | Trapaceiro | motores laranja abertos em X, grelhas pretas, miolo exposto | em batidas regulares (toc.. toc.. toc), ~240 por minuto parado |
 | `cruzada` | Asa Cruzada | caça branco de 4 motores, asas em X, canhões nas pontas | zumbido limpo com jato de ar |
 | `sentinela` | Sentinela | cabine em bola, janela octogonal, painéis hexagonais em pé | uivo dissonante |
 | `tufao` | Tufão | barris verde-oliva, boca larga, costelas de radiador | grave, pulsação funda e lenta |
