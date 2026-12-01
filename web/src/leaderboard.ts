@@ -1,8 +1,8 @@
 import { CONFIG } from './config';
 
 /**
- * Ranking online via API (`/api/scores`), com o `localStorage` como reserva
- * quando a API não responde.
+ * Ranking online via API (`/api/scores`). Sem API não há ranking: nada é
+ * gravado no `localStorage`.
  */
 export interface ScoreEntry {
   id: string;
@@ -16,10 +16,12 @@ export interface NewScore {
   name: string;
   score: number;
   maxSpeed: number;
+  runId: string | null;
 }
 
 export interface LeaderboardBackend {
   top(limit: number): Promise<ScoreEntry[]>;
+  startRun(): Promise<string>;
   submit(score: NewScore, token: string): Promise<ScoreEntry>;
 }
 
@@ -54,6 +56,18 @@ export class AuthRequiredError extends Error {
   }
 }
 
+export class RankingUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super('ranking online indisponível', { cause });
+  }
+}
+
+export class ScoreRejectedError extends Error {
+  constructor(readonly status: number) {
+    super(`pontuação recusada pelo ranking (${status})`);
+  }
+}
+
 class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -62,19 +76,6 @@ class ApiError extends Error {
     super(`ranking API ${status} em ${path}`);
   }
 }
-
-const SEED: ReadonlyArray<Omit<ScoreEntry, 'id' | 'createdAt'>> = [
-  { name: 'VEXA-9', score: 152400, maxSpeed: 1338 },
-  { name: 'DUSTHAWK', score: 96750, maxSpeed: 1296 },
-  { name: 'NOVA LYS', score: 61900, maxSpeed: 1248 },
-  { name: 'KORRIN', score: 38400, maxSpeed: 1176 },
-  { name: 'MIRA QO', score: 24850, maxSpeed: 1104 },
-  { name: 'RASK', score: 15600, maxSpeed: 1020 },
-  { name: 'ZETH', score: 9200, maxSpeed: 942 },
-  { name: 'TUCA TURBO', score: 5100, maxSpeed: 870 },
-  { name: 'GRAXA', score: 2400, maxSpeed: 624 },
-  { name: 'NOVATO', score: 900, maxSpeed: 558 },
-];
 
 function safeGet(key: string): string | null {
   try {
@@ -118,57 +119,6 @@ function isEntry(v: unknown): v is ScoreEntry {
   );
 }
 
-class LocalBackend implements LeaderboardBackend {
-  private cache: ScoreEntry[] | null = null;
-
-  private load(): ScoreEntry[] {
-    if (this.cache) return this.cache;
-    let list: ScoreEntry[] | null = null;
-    const raw = safeGet(CONFIG.storage.scores);
-    if (raw) {
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) list = parsed.filter(isEntry);
-      } catch {
-        list = null;
-      }
-    }
-    if (!list) {
-      const base = Date.now() - 86_400_000;
-      list = SEED.map((s, i) => ({ ...s, id: `seed-${i}`, createdAt: base - i * 3_600_000 }));
-      safeSet(CONFIG.storage.scores, JSON.stringify(list));
-    }
-    this.cache = list;
-    return list;
-  }
-
-  private save(list: ScoreEntry[]): void {
-    this.cache = list;
-    safeSet(CONFIG.storage.scores, JSON.stringify(list));
-  }
-
-  async top(limit: number): Promise<ScoreEntry[]> {
-    return [...this.load()]
-      .sort((a, b) => b.score - a.score || a.createdAt - b.createdAt)
-      .slice(0, limit);
-  }
-
-  async submit(score: NewScore): Promise<ScoreEntry> {
-    const entry: ScoreEntry = {
-      id: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      name: sanitizeName(score.name),
-      score: Math.max(0, Math.floor(score.score)),
-      maxSpeed: Math.max(0, Math.round(score.maxSpeed)),
-      createdAt: Date.now(),
-    };
-    const list = [...this.load(), entry]
-      .sort((a, b) => b.score - a.score || a.createdAt - b.createdAt)
-      .slice(0, CONFIG.leaderboard.keep);
-    this.save(list);
-    return entry;
-  }
-}
-
 function isSession(v: unknown): v is Session {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
@@ -178,10 +128,7 @@ function isSession(v: unknown): v is Session {
 const bearer = (token: string): HeadersInit => ({ authorization: `Bearer ${token}` });
 
 class RemoteBackend implements LeaderboardBackend, AuthBackend {
-  constructor(
-    private readonly baseUrl: string,
-    private readonly fallback: LeaderboardBackend,
-  ) {}
+  constructor(private readonly baseUrl: string) {}
 
   private async request(path: string, init?: RequestInit): Promise<unknown> {
     const res = await fetch(`${this.baseUrl}${path}`, {
@@ -225,41 +172,71 @@ class RemoteBackend implements LeaderboardBackend, AuthBackend {
   }
 
   async top(limit: number): Promise<ScoreEntry[]> {
+    let data: unknown;
     try {
-      const data = await this.request(`/scores?limit=${limit}`);
-      if (!Array.isArray(data)) throw new Error('ranking API: resposta inesperada em /scores');
-      return data.filter(isEntry);
+      data = await this.request(`/scores?limit=${limit}`);
     } catch (err) {
-      console.warn('[leaderboard] usando ranking local:', err);
-      return this.fallback.top(limit);
+      throw new RankingUnavailableError(err);
     }
+    if (!Array.isArray(data)) throw new RankingUnavailableError('resposta inesperada em /scores');
+    return data.filter(isEntry);
+  }
+
+  async startRun(): Promise<string> {
+    let data: unknown;
+    try {
+      data = await this.request('/runs', { method: 'POST' });
+    } catch (err) {
+      throw new RankingUnavailableError(err);
+    }
+    const runId = (data as { runId?: unknown } | null)?.runId;
+    if (typeof runId !== 'string') throw new RankingUnavailableError('resposta inesperada em POST /runs');
+    return runId;
   }
 
   async submit(score: NewScore, token: string): Promise<ScoreEntry> {
+    if (!score.runId) throw new RankingUnavailableError('partida sem bilhete da API');
+    let data: unknown;
     try {
-      const data = await this.request('/scores', {
+      data = await this.request('/scores', {
         method: 'POST',
         headers: bearer(token),
-        body: JSON.stringify({ score: score.score, maxSpeed: score.maxSpeed }),
+        body: JSON.stringify({ runId: score.runId, score: score.score, maxSpeed: score.maxSpeed }),
       });
-      if (!isEntry(data)) throw new Error('ranking API: resposta inesperada em POST /scores');
-      return data;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) throw new AuthRequiredError();
-      console.warn('[leaderboard] usando ranking local:', err);
-      return this.fallback.submit(score, token);
+      if (err instanceof ApiError && [400, 409, 422].includes(err.status)) throw new ScoreRejectedError(err.status);
+      throw new RankingUnavailableError(err);
     }
+    if (!isEntry(data)) throw new RankingUnavailableError('resposta inesperada em POST /scores');
+    return data;
   }
 }
 
-const remote = new RemoteBackend(CONFIG.leaderboard.apiBase, new LocalBackend());
+const remote = new RemoteBackend(CONFIG.leaderboard.apiBase);
 const backend: LeaderboardBackend = remote;
 const auth: AuthBackend = remote;
+
+let currentRun: Promise<string | null> = Promise.resolve(null);
 
 export const leaderboard = {
   top: (limit: number = CONFIG.leaderboard.top): Promise<ScoreEntry[]> => backend.top(limit),
 
-  /** Só envia com sessão: sem nick + senha, nada vai para o ranking (nem o local). */
+  /** Pede à API o bilhete da partida que está começando; o envio do score exige esse bilhete. */
+  beginRun(): void {
+    currentRun = backend.startRun().catch((err) => {
+      console.warn('[leaderboard] partida sem bilhete:', err);
+      return null;
+    });
+  },
+  /** Bilhete da última partida iniciada (null se a API não respondeu). */
+  takeRun(): Promise<string | null> {
+    const run = currentRun;
+    currentRun = Promise.resolve(null);
+    return run;
+  },
+
+  /** Só envia com sessão: sem nick + senha, nada vai para o ranking. */
   async submit(score: NewScore): Promise<ScoreEntry> {
     const session = this.getSession();
     if (!session) throw new AuthRequiredError();

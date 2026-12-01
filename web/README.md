@@ -3,7 +3,7 @@
 O jogo. Corrida infinita 3D de podracer em um cânion desértico. Vite + TypeScript + Three.js + Web Audio API.
 
 **Zero assets externos**: modelos, texturas e sons são 100% procedurais (gerados em código).
-O ranking é online, servido pela API em [`../api`](../api/README.md), com o `localStorage` como reserva quando a API não responde.
+O ranking é online, servido pela API em [`../api`](../api/README.md). Sem a API, o jogo funciona sem ranking.
 
 ## Rodar
 
@@ -67,7 +67,7 @@ Jogando só com o controle, o navegador pode manter o áudio mudo até o primeir
 | `src/particles.ts` | Sistema de partículas compartilhado (faíscas, poeira, explosões) |
 | `src/audio.ts` | `SoundEngine`: motor contínuo (um timbre por nave, `ENGINE_VOICES`) e efeitos sintetizados |
 | `src/pods/` | As naves: visual e timbre de cada uma (ver `src/pods/README.md`) |
-| `src/leaderboard.ts` | Ranking (API com reserva local) e sessão do piloto (nick + senha) |
+| `src/leaderboard.ts` | Ranking (API), bilhete da partida e sessão do piloto (nick + senha) |
 | `src/game.ts` | Loop, máquina de estados, controles, pulo, câmera, colisão e pontuação |
 | `src/gamepad.ts` | Leitura do controle (Gamepad API) com repetição e vibração |
 | `src/main.ts` | Bootstrap e ligação com o HUD/telas em HTML |
@@ -84,6 +84,8 @@ Quase tudo se calibra em `src/config.ts`:
 - `biome.seconds` / `biome.dayNightSeconds`: ritmo da troca de cenário e do ciclo dia/noite.
 - `fx.bloom`: desligue em máquinas fracas.
 
-O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`). O `RemoteBackend` chama a API em `leaderboard.apiBase` (padrão `/api`, sobrescrito por `VITE_API_BASE`) e cai para o `LocalBackend` se ela falhar ou passar de `leaderboard.apiTimeoutMs`. No `npm run dev`, o Vite repassa `/api` para `127.0.0.1:8080`; suba a API com `npm --prefix ../api run dev` para testar o ranking online.
+O ranking usa a interface `LeaderboardBackend` (`src/leaderboard.ts`). O `RemoteBackend` chama a API em `leaderboard.apiBase` (padrão `/api`, sobrescrito por `VITE_API_BASE`) Se ela falhar ou passar de `leaderboard.apiTimeoutMs`, as telas mostram "Ranking online indisponível" e nada é gravado localmente. No `npm run dev`, o Vite repassa `/api` para `127.0.0.1:8080`; suba a API com `npm --prefix ../api run dev` para testar o ranking online.
 
-Qualquer pessoa joga, mas a pontuação só é enviada com sessão (nick + senha). Dá para entrar na tela inicial (campo de senha abaixo do nick) ou, sem sessão, no game over, que mostra o formulário "Salvar no ranking": o primeiro login com um nick cria a conta, e os seguintes conferem a senha. Sem login, nada é gravado, nem no `localStorage`. A sessão fica em `storage.session`, é conferida com a API ao abrir o jogo e é descartada quando a API responde 401. Com sessão e a API fora do ar, o envio continua caindo para o `LocalBackend`.
+Qualquer pessoa joga, mas a pontuação só é enviada com sessão (nick + senha). Dá para entrar na tela inicial (campo de senha abaixo do nick) ou, sem sessão, no game over, que mostra o formulário "Salvar no ranking": o primeiro login com um nick cria a conta, e os seguintes conferem a senha. Sem login, nada é gravado. A sessão fica em `storage.session`, é conferida com a API ao abrir o jogo e é descartada quando a API responde 401.
+
+Cada corrida pede um bilhete à API ao começar (`POST /api/runs`) e o envio do score leva esse bilhete. Se a API não respondeu no início da corrida, a pontuação não pode ser salva e o game over avisa.

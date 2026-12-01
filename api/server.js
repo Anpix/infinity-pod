@@ -20,6 +20,8 @@ const LOGIN_RATE_MAX = 10;
 const MIN_PASSWORD = 4;
 const MAX_PASSWORD = 128;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const RUN_TTL_MS = 30 * 60 * 1000;
+const MAX_POINTS_PER_SECOND = Number(process.env.MAX_POINTS_PER_SECOND ?? 4000);
 const SCHEMA_VERSION = 2;
 
 const scryptAsync = promisify(scrypt);
@@ -47,6 +49,10 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_runs_name ON runs (name, created_at DESC);
+  CREATE TABLE IF NOT EXISTS run_tickets (
+    token_hash TEXT PRIMARY KEY,
+    started_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS pilots (
     name       TEXT PRIMARY KEY,
     salt       BLOB NOT NULL,
@@ -94,6 +100,9 @@ const selectRuns = db.prepare(
   'SELECT id, name, score, max_speed, created_at FROM runs WHERE name = ? ORDER BY created_at DESC, id DESC LIMIT ?',
 );
 const deleteRuns = db.prepare('DELETE FROM runs WHERE name = ?');
+const insertTicket = db.prepare('INSERT INTO run_tickets (token_hash, started_at) VALUES (?, ?)');
+const takeTicket = db.prepare('DELETE FROM run_tickets WHERE token_hash = ? RETURNING started_at');
+const deleteExpiredTickets = db.prepare('DELETE FROM run_tickets WHERE started_at <= ?');
 const deleteOne = db.prepare('DELETE FROM best_scores WHERE name = ?');
 const selectPilot = db.prepare('SELECT salt, hash FROM pilots WHERE name = ?');
 const insertPilot = db.prepare(
@@ -236,7 +245,8 @@ const handlers = {
   },
 
   'GET /api/scores/player': (_req, res, url) => {
-    const name = sanitizeName(url.searchParams.get('name'));
+    const name = cleanName(url.searchParams.get('name'));
+    if (!validName(name)) return send(res, 400, { error: `name must have ${MIN_NAME} to ${MAX_NAME} characters` });
     const row = selectOne.get(name);
     if (!row) return send(res, 404, { error: 'not found' });
     const { rank } = selectRank.get(row.score, row.score, row.created_at);
@@ -244,7 +254,8 @@ const handlers = {
   },
 
   'GET /api/scores/runs': (_req, res, url) => {
-    const name = sanitizeName(url.searchParams.get('name'));
+    const name = cleanName(url.searchParams.get('name'));
+    if (!validName(name)) return send(res, 400, { error: `name must have ${MIN_NAME} to ${MAX_NAME} characters` });
     const limit = clampInt(url.searchParams.get('limit') ?? 10, MAX_LIMIT) || 10;
     send(res, 200, selectRuns.all(name, limit).map(toRun));
   },
@@ -287,6 +298,15 @@ const handlers = {
     send(res, 204);
   },
 
+  'POST /api/runs': (req, res) => {
+    if (rateLimited(`run:${clientIp(req)}`)) return send(res, 429, { error: 'too many requests' });
+    const now = Date.now();
+    const runId = randomBytes(24).toString('base64url');
+    deleteExpiredTickets.run(now - RUN_TTL_MS);
+    insertTicket.run(hashToken(runId), now);
+    send(res, 201, { runId, startedAt: now });
+  },
+
   'POST /api/scores': async (req, res) => {
     if (rateLimited(clientIp(req))) return send(res, 429, { error: 'too many requests' });
     const name = sessionPilot(req);
@@ -295,7 +315,14 @@ const handlers = {
     const score = clampInt(body?.score, MAX_SCORE);
     const maxSpeed = clampInt(body?.maxSpeed ?? 0, MAX_SPEED);
     if (score === null || maxSpeed === null) return send(res, 400, { error: 'score and maxSpeed must be non-negative numbers' });
+    if (typeof body?.runId !== 'string') return send(res, 400, { error: 'runId is required' });
     const now = Date.now();
+    const ticket = takeTicket.get(hashToken(body.runId));
+    const elapsedMs = ticket ? now - Number(ticket.started_at) : Infinity;
+    if (elapsedMs > RUN_TTL_MS) return send(res, 409, { error: 'run is unknown, already used or expired' });
+    if (score > Math.ceil((elapsedMs / 1000) * MAX_POINTS_PER_SECOND)) {
+      return send(res, 422, { error: 'score is not plausible for the run duration' });
+    }
     db.exec('BEGIN');
     try {
       insertRun.run(name, score, maxSpeed, now);

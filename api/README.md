@@ -4,7 +4,9 @@ API do ranking. Node 24 sem dependências, com SQLite nativo (`node:sqlite`) gra
 
 Cada nick tem dono: o primeiro login com um nick cria a conta com a senha informada (hash `scrypt` com salt). A partir daí, só envia pontuação quem tiver uma sessão desse nick. A sessão é um token aleatório guardado no banco só como hash SHA-256 e vale 30 dias.
 
-O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/src/leaderboard.ts`) e usa o `localStorage` como reserva quando ela não responde.
+O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/src/leaderboard.ts`) Não há reserva local: sem a API, o jogo roda sem ranking.
+
+Cada partida precisa de um bilhete (`POST /api/runs`), pedido quando a corrida começa. O envio do score consome o bilhete, que só vale uma vez e por até 30 minutos, e o score não pode passar de `MAX_POINTS_PER_SECOND` (padrão 4.000) vezes os segundos decorridos desde a emissão. Isso impede enviar pontuação sem jogar ou maior do que o tempo de partida permite. Não impede quem automatiza o fluxo e espera o tempo real: o jogo roda no navegador, e o servidor não tem como conferir a partida em si.
 
 ## Endpoints
 
@@ -24,9 +26,14 @@ O jogo em [`../web`](../web/README.md) consome a API pelo `RemoteBackend` (`web/
   - Exige `Authorization: Bearer <token>`. Resposta: `{ "name" }`, ou 401 se a sessão não existir ou tiver expirado.
 - **`POST /api/auth/logout`**
   - Encerra a sessão do token em `Authorization`. Resposta: 204.
+- **`POST /api/runs`**
+  - Emite o bilhete de uma partida. Não exige sessão (quem joga sem login pode entrar no game over).
+  - Resposta: 201 com `{ "runId", "startedAt" }`.
+  - Limite: 30 por minuto por IP.
 - **`POST /api/scores`**
-  - Exige `Authorization: Bearer <token>`; sem sessão válida, 401. O piloto vem da sessão, não do corpo.
-  - Corpo: `{ "score", "maxSpeed" }`
+  - Exige `Authorization: Bearer <token>`; sem sessão válida, 401 (o bilhete não é consumido). O piloto vem da sessão, não do corpo.
+  - Corpo: `{ "runId", "score", "maxSpeed" }`
+  - 409 se o bilhete não existir, já tiver sido usado ou tiver expirado; 422 se o score passar do teto para a duração da partida.
   - Grava a partida em `runs` e atualiza `best_scores` na mesma transação.
   - Resposta: 201 com a melhor entrada do piloto, `rank` e `isBest` (se esta corrida virou o recorde dele).
   - Limite: 30 envios por minuto por IP (`X-Forwarded-For`).
@@ -50,6 +57,7 @@ Com a API rodando, o `npm run dev` de `web/` repassa `/api` para ela.
 - `PORT` (padrão `8080`) e `HOST` (padrão `0.0.0.0`).
 - `DATA_DIR` (padrão `./data`; no container, `/data`, montado no volume `ranking`).
 - `ADMIN_TOKEN`: habilita o `DELETE`.
+- `MAX_POINTS_PER_SECOND` (padrão `4000`): teto de pontos por segundo de partida.
 
 Segredos e configuração local ficam em `.env` (ignorado pelo git na raiz do repositório).
 

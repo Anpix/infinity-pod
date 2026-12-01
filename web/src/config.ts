@@ -187,7 +187,6 @@ export const CONFIG = {
   storage: {
     pilot: 'infinitypod.pilot',
     session: 'infinitypod.session',
-    scores: 'infinitypod.scores.v1',
     best: 'infinitypod.best',
     muted: 'infinitypod.muted',
     ship: 'infinitypod.ship',

@@ -3,7 +3,7 @@
 Corrida infinita 3D de podracer. O repositório é dividido em duas partes:
 
 - [`web/`](web/README.md): O jogo: Vite + TypeScript + Three.js + Web Audio. Build estático em `web/dist/`.
-- [`api/`](api/README.md): API do ranking: Node 24 + SQLite (`node:sqlite`) em um container. O jogo usa o `localStorage` como reserva.
+- [`api/`](api/README.md): API do ranking: Node 24 + SQLite (`node:sqlite`) em um container. As pontuações ficam só no servidor, em `ranking.db` no volume Docker `ranking`.
 - `docs/`: Material do evento: guias, acesso e apresentação.
 
 Na raiz ficam só as coisas compartilhadas: `.gitignore`, `CLAUDE.md`, `.claude/`, `docs/` e um `package.json` de atalhos, sem dependências.
@@ -17,7 +17,7 @@ O jogo da equipe (dupla02) está em **<https://dupla02.184-194-31-153.sslip.io/>
 3. Aperte `Enter` ou o botão de jogar para começar.
 4. Jogue com o teclado (`←` `→` para trocar de faixa, `Espaço` para pular, `Shift` para o overdrive), com um controle Xbox ou deslizando o dedo na tela. A lista completa está em [`web/README.md`](web/README.md#controles).
 
-O front é servido de `~/www` no servidor e o resto (`/api/*`, `/health`) vai para a API na porta 3002. Para conferir se a API está no ar, <https://dupla02.184-194-31-153.sslip.io/health> deve responder `{"ok":true}`. Se ela cair, o jogo continua funcionando e guarda o ranking só no navegador (`localStorage`).
+O front é servido de `~/www` no servidor e o resto (`/api/*`, `/health`) vai para a API na porta 3002. Para conferir se a API está no ar, <https://dupla02.184-194-31-153.sslip.io/health> deve responder `{"ok":true}`. Se ela cair, o jogo continua funcionando, mas sem ranking: nenhuma pontuação é gravada no navegador.
 
 ## Comandos da raiz
 

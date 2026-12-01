@@ -3,6 +3,7 @@
 @pilot = TESTE
 @password = segredo
 @token = {{login.response.body.token}}
+@runId = {{run.response.body.runId}}
 
 ###
 
@@ -42,11 +43,17 @@ Authorization: Bearer {{token}}
 
 ###
 
+# @name run
+POST {{baseUrl}}/api/runs
+
+###
+
 POST {{baseUrl}}/api/scores
 Content-Type: application/json
 Authorization: Bearer {{token}}
 
 {
+  "runId": "{{runId}}",
   "score": 12345,
   "maxSpeed": 420
 }

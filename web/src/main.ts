@@ -5,6 +5,7 @@ import { Game, type FlashKind, type GameResult, type GameState, type HudData, ty
 import {
   AuthRequiredError,
   LoginError,
+  ScoreRejectedError,
   leaderboard,
   sanitizeName,
   type NewScore,
@@ -129,13 +130,17 @@ function boardRow(entry: ScoreEntry, position: number, highlight: boolean): HTML
   return li;
 }
 
+function renderBoardMessage(target: HTMLElement, text: string): void {
+  const li = document.createElement('li');
+  li.className = 'empty';
+  li.textContent = text;
+  target.replaceChildren(li);
+}
+
 function renderBoard(target: HTMLElement, entries: ScoreEntry[], limit: number, highlightId?: string): void {
   target.replaceChildren();
   if (entries.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = 'Nenhuma corrida registrada ainda.';
-    target.appendChild(li);
+    renderBoardMessage(target, 'Nenhuma corrida registrada ainda.');
     return;
   }
   entries.slice(0, limit).forEach((entry, i) => target.appendChild(boardRow(entry, i + 1, entry.id === highlightId)));
@@ -146,9 +151,23 @@ function renderBoard(target: HTMLElement, entries: ScoreEntry[], limit: number, 
   }
 }
 
+async function loadBoard(target: HTMLElement, fetchLimit: number, showLimit: number, highlightId?: string): Promise<void> {
+  try {
+    renderBoard(target, await leaderboard.top(fetchLimit), showLimit, highlightId);
+  } catch (err) {
+    console.warn('[leaderboard]', err);
+    renderBoardMessage(target, 'Ranking online indisponível no momento.');
+  }
+}
+
 async function refreshMenuBoard(): Promise<void> {
-  const top = await leaderboard.top(CONFIG.leaderboard.menuPreview);
-  renderBoard(menuBoard, top, CONFIG.leaderboard.menuPreview);
+  await loadBoard(menuBoard, CONFIG.leaderboard.menuPreview, CONFIG.leaderboard.menuPreview);
+}
+
+function submitFailureMessage(err: unknown): string {
+  return err instanceof ScoreRejectedError
+    ? 'Pontuação recusada pelo servidor.'
+    : 'Ranking online indisponível: a pontuação não foi salva.';
 }
 
 // ---------------------------------------------------------------------------
@@ -276,6 +295,7 @@ function onStateChange(state: GameState, previous: GameState): void {
   btnPause.classList.toggle('hidden', state !== 'PLAYING');
 
   if (state === 'PLAYING' && previous !== 'PAUSED') {
+    leaderboard.beginRun();
     resetHudCache();
     popups.replaceChildren();
     canvas.focus({ preventScroll: true });
@@ -372,8 +392,7 @@ async function onMenuLogin(): Promise<void> {
 
 async function submitAndShow(score: NewScore): Promise<void> {
   const entry = await leaderboard.submit(score);
-  const all = await leaderboard.top(CONFIG.leaderboard.keep);
-  renderBoard(overBoard, all, CONFIG.leaderboard.top, entry.id);
+  await loadBoard(overBoard, CONFIG.leaderboard.keep, CONFIG.leaderboard.top, entry.id);
 }
 
 async function onAuthSubmit(): Promise<void> {
@@ -389,8 +408,11 @@ async function onAuthSubmit(): Promise<void> {
     if (err instanceof AuthRequiredError) {
       syncSessionUi();
       askLogin(score);
+      authError.textContent = 'Não foi possível salvar a pontuação. Entre de novo.';
+      return;
     }
-    authError.textContent = 'Não foi possível salvar a pontuação. Entre de novo.';
+    showToast(submitFailureMessage(err));
+    await loadBoard(overBoard, CONFIG.leaderboard.keep, CONFIG.leaderboard.top);
   }
 }
 
@@ -406,18 +428,27 @@ async function onGameOver(result: GameResult): Promise<void> {
   overRecord.classList.toggle('hidden', !isRecord);
 
   hideAuthForm();
-  const score: NewScore = { name: pilotInput.value, score: result.score, maxSpeed: result.maxKmh };
+  const runId = await leaderboard.takeRun();
+  const score: NewScore = { name: pilotInput.value, score: result.score, maxSpeed: result.maxKmh, runId };
   if (leaderboard.getSession()) {
     try {
       await submitAndShow(score);
       return;
     } catch (err) {
-      if (!(err instanceof AuthRequiredError)) throw err;
-      syncSessionUi();
+      if (err instanceof AuthRequiredError) {
+        syncSessionUi();
+      } else {
+        showToast(submitFailureMessage(err));
+        await loadBoard(overBoard, CONFIG.leaderboard.keep, CONFIG.leaderboard.top);
+        return;
+      }
     }
   }
-  if (result.score > 0) askLogin(score);
-  renderBoard(overBoard, await leaderboard.top(CONFIG.leaderboard.keep), CONFIG.leaderboard.top);
+  if (result.score > 0) {
+    if (runId) askLogin(score);
+    else showToast(submitFailureMessage(null));
+  }
+  await loadBoard(overBoard, CONFIG.leaderboard.keep, CONFIG.leaderboard.top);
 }
 
 // ---------------------------------------------------------------------------
