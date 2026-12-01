@@ -26,6 +26,14 @@ Cada partida precisa de um bilhete (`POST /api/runs`), pedido quando a corrida c
   - Exige `Authorization: Bearer <token>`. Resposta: `{ "name" }`, ou 401 se a sessão não existir ou tiver expirado.
 - **`POST /api/auth/logout`**
   - Encerra a sessão do token em `Authorization`. Resposta: 204.
+- **`GET /api/profile`**
+  - Exige `Authorization: Bearer <token>`. Resposta: `{ "name", "ship", "biome", "lang", "bestScore", "bestSpeed" }`: a nave, o
+    cenário inicial e o idioma que o piloto escolheu (`null` se nunca salvou) e o recorde dele (lido de `best_scores`).
+    É o que o jogo usa para abrir como estava em qualquer aparelho.
+- **`PUT /api/profile`**
+  - Exige `Authorization: Bearer <token>`. Corpo: `{ "ship", "biome", "lang" }` (qualquer combinação; ids curtos em minúsculas).
+  - Grava em `profiles` e responde o perfil atualizado. 400 se o id for inválido ou o corpo vier vazio.
+  - Limite: 30 por minuto por IP.
 - **`POST /api/runs`**
   - Emite o bilhete de uma partida. Não exige sessão (quem joga sem login pode entrar no game over).
   - Resposta: 201 com `{ "runId", "startedAt" }`.
