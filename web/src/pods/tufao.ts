@@ -23,6 +23,7 @@ export const tufao: PodVariant = {
   id: 'tufao',
   name: 'Tufão',
   description: 'Turbinas-barril verde-oliva com bocal largo, aletas de radiador e frisos âmbar.',
+  voice: 'tufao',
   palette: { hull: 0xa9b23a, accent: 0x4f6b26, dark: 0x26261f, trim: 0xffc93d },
 
   buildEngine(side, kit) {

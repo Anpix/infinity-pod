@@ -25,6 +25,270 @@ interface NoiseOptions {
   attack?: number;
 }
 
+/** Curva de um parâmetro do motor: [parado, + por velocidade (0..1), + no turbo (0..1)]. */
+type Curve = readonly [number, number, number];
+
+/** Motor "falhado": em vez de contínuo, o ronco sai em batidas num padrão irregular (tuc... tuc.tuc). */
+interface EnginePulse {
+  /** Duração relativa de cada batida do ciclo (a média deve ficar perto de 1). */
+  pattern: readonly number[];
+  /** Batidas por segundo. */
+  rate: Curve;
+  /** Volume entre as batidas (0 = silêncio total) e quanto o turbo preenche esse vão. */
+  floor: number;
+  floorOverdrive: number;
+  /** Fração da batida que o som leva para cair. */
+  decay: number;
+  /** Queda de tom no início de cada batida, em cents (o "t" do tuc). */
+  kick: number;
+  /** Volume do estalo de ruído em cada batida. */
+  click: number;
+}
+
+/** Timbre de um motor. Todos usam o mesmo grafo; só os parâmetros mudam. */
+interface EngineVoice {
+  /** Formas de onda de A, B e do sub. */
+  waves: readonly [OscType, OscType, OscType];
+  /** Volume de A, B e do sub. */
+  mix: readonly [number, number, number];
+  /** Frequência de B e do sub em relação a A. */
+  ratioB: number;
+  ratioSub: number;
+  /** Frequência de A em Hz. */
+  freq: Curve;
+  filter: 'lowpass' | 'bandpass';
+  cutoff: Curve;
+  q: number;
+  /** Tremolo: forma, velocidade (Hz) e profundidade (0..0.5). */
+  lfoWave: OscType;
+  lfoRate: Curve;
+  lfoDepth: number;
+  /** Assobio de turbina. */
+  whineWave: OscType;
+  whineFreq: Curve;
+  whineGain: Curve;
+  /** Quanto de vento/ruído entra na mistura (1 = padrão). */
+  wind: number;
+  /** Ajuste de volume para todos os timbres soarem com a mesma força. */
+  gain: number;
+  pulse?: EnginePulse;
+}
+
+export type EngineVoiceId =
+  | 'classic'
+  | 'trapaceiro'
+  | 'cruzada'
+  | 'sentinela'
+  | 'tufao'
+  | 'quarteto'
+  | 'brasa'
+  | 'vespa'
+  | 'cometa';
+
+/** Um timbre por nave (`PodVariant.voice`). É só som: nenhuma nave anda mais por causa dele. */
+export const ENGINE_VOICES: Record<EngineVoiceId, EngineVoice> = {
+  // ronco de serra com pulsação rápida (o som original do jogo)
+  classic: {
+    waves: ['sawtooth', 'sawtooth', 'square'],
+    mix: [0.34, 0.3, 0.22],
+    ratioB: 1.011,
+    ratioSub: 0.5,
+    freq: [50, 62, 48],
+    filter: 'lowpass',
+    cutoff: [360, 1500, 2600],
+    q: 5,
+    lfoWave: 'sine',
+    lfoRate: [9, 13, 16],
+    lfoDepth: 0.24,
+    whineWave: 'triangle',
+    whineFreq: [480, 900, 950],
+    whineGain: [0.01, 0.016, 0.03],
+    wind: 1,
+    gain: 1,
+  },
+  // motor grande e falhado: batidas graves em ciclo irregular (tuc... tuc.tuc), que emendam com a velocidade
+  trapaceiro: {
+    waves: ['sawtooth', 'square', 'square'],
+    mix: [0.4, 0.22, 0.34],
+    ratioB: 1.008,
+    ratioSub: 0.5,
+    freq: [38, 26, 30],
+    filter: 'lowpass',
+    cutoff: [300, 900, 2200],
+    q: 3,
+    lfoWave: 'sine',
+    lfoRate: [5, 4, 6],
+    lfoDepth: 0.08,
+    whineWave: 'triangle',
+    whineFreq: [300, 500, 700],
+    whineGain: [0.004, 0.008, 0.02],
+    wind: 0.6,
+    gain: 1.4,
+    pulse: {
+      pattern: [1.5, 0.72, 0.78],
+      rate: [5.5, 7, 9],
+      floor: 0.1,
+      floorOverdrive: 0.25,
+      decay: 0.7,
+      kick: 900,
+      click: 0.16,
+    },
+  },
+  // caça: zumbido limpo com bastante jato de ar
+  cruzada: {
+    waves: ['triangle', 'sawtooth', 'sine'],
+    mix: [0.4, 0.12, 0.3],
+    ratioB: 2,
+    ratioSub: 0.5,
+    freq: [72, 60, 55],
+    filter: 'lowpass',
+    cutoff: [500, 1400, 2400],
+    q: 1.2,
+    lfoWave: 'sine',
+    lfoRate: [3, 2, 4],
+    lfoDepth: 0.06,
+    whineWave: 'sine',
+    whineFreq: [620, 1100, 1300],
+    whineGain: [0.014, 0.02, 0.03],
+    wind: 2.2,
+    gain: 0.85,
+  },
+  // uivo: duas serras a um semitom uma da outra, por um filtro de banda que sobe com a velocidade
+  sentinela: {
+    waves: ['sawtooth', 'sawtooth', 'sawtooth'],
+    mix: [0.3, 0.3, 0.16],
+    ratioB: 1.059,
+    ratioSub: 0.5,
+    freq: [128, 120, 140],
+    filter: 'bandpass',
+    cutoff: [620, 1100, 1500],
+    q: 2.4,
+    lfoWave: 'sawtooth',
+    lfoRate: [21, 14, 20],
+    lfoDepth: 0.2,
+    whineWave: 'sawtooth',
+    whineFreq: [780, 1300, 1500],
+    whineGain: [0.006, 0.012, 0.02],
+    wind: 1.6,
+    gain: 1.9,
+  },
+  // barril: grave e lento, pulsação funda
+  tufao: {
+    waves: ['sawtooth', 'sawtooth', 'square'],
+    mix: [0.36, 0.3, 0.34],
+    ratioB: 1.004,
+    ratioSub: 0.5,
+    freq: [36, 40, 36],
+    filter: 'lowpass',
+    cutoff: [260, 1000, 2000],
+    q: 6,
+    lfoWave: 'sine',
+    lfoRate: [5.5, 6, 8],
+    lfoDepth: 0.42,
+    whineWave: 'triangle',
+    whineFreq: [240, 420, 500],
+    whineGain: [0.006, 0.008, 0.02],
+    wind: 1.2,
+    gain: 1.15,
+  },
+  // quatro turbinas pequenas: agudo, em quinta, tremido rápido
+  quarteto: {
+    waves: ['sawtooth', 'sawtooth', 'square'],
+    mix: [0.3, 0.22, 0.12],
+    ratioB: 1.497,
+    ratioSub: 0.5,
+    freq: [92, 90, 70],
+    filter: 'lowpass',
+    cutoff: [700, 1900, 2800],
+    q: 2,
+    lfoWave: 'triangle',
+    lfoRate: [17, 18, 20],
+    lfoDepth: 0.16,
+    whineWave: 'triangle',
+    whineFreq: [900, 1400, 1300],
+    whineGain: [0.014, 0.02, 0.03],
+    wind: 0.9,
+    gain: 0.95,
+  },
+  // rosnado: onda quadrada com filtro bem ressonante e tremolo em dente de serra
+  brasa: {
+    waves: ['square', 'sawtooth', 'square'],
+    mix: [0.26, 0.34, 0.26],
+    ratioB: 1.01,
+    ratioSub: 0.5,
+    freq: [56, 58, 52],
+    filter: 'lowpass',
+    cutoff: [420, 1700, 3000],
+    q: 9,
+    lfoWave: 'sawtooth',
+    lfoRate: [13, 14, 18],
+    lfoDepth: 0.3,
+    whineWave: 'sawtooth',
+    whineFreq: [400, 700, 900],
+    whineGain: [0.004, 0.008, 0.02],
+    wind: 1,
+    gain: 0.9,
+  },
+  // zumbido de inseto: agudo, estreito e com tremolo muito rápido
+  vespa: {
+    waves: ['sawtooth', 'sawtooth', 'triangle'],
+    mix: [0.3, 0.3, 0.14],
+    ratioB: 1.012,
+    ratioSub: 2,
+    freq: [128, 120, 90],
+    filter: 'bandpass',
+    cutoff: [900, 1500, 1800],
+    q: 1.6,
+    lfoWave: 'sine',
+    lfoRate: [27, 22, 24],
+    lfoDepth: 0.34,
+    whineWave: 'square',
+    whineFreq: [1100, 1500, 1500],
+    whineGain: [0.004, 0.006, 0.012],
+    wind: 0.5,
+    gain: 2.3,
+  },
+  // zunido liso de ficção científica: ondas suaves em quinta e assobio em destaque
+  cometa: {
+    waves: ['triangle', 'sine', 'sine'],
+    mix: [0.42, 0.26, 0.3],
+    ratioB: 1.5,
+    ratioSub: 0.5,
+    freq: [82, 70, 60],
+    filter: 'lowpass',
+    cutoff: [600, 1200, 2200],
+    q: 1,
+    lfoWave: 'sine',
+    lfoRate: [2.2, 1.5, 3],
+    lfoDepth: 0.14,
+    whineWave: 'sine',
+    whineFreq: [900, 1500, 1700],
+    whineGain: [0.03, 0.03, 0.04],
+    wind: 0.7,
+    gain: 0.95,
+  },
+};
+
+/** Nós do motor contínuo (recriados ao trocar de timbre). */
+interface EngineNodes {
+  out: GainNode;
+  filter: BiquadFilterNode;
+  oscA: OscillatorNode;
+  oscB: OscillatorNode;
+  oscSub: OscillatorNode;
+  throb: GainNode;
+  lfo: OscillatorNode;
+  lfoDepth: GainNode;
+  /** Abre e fecha nas batidas dos motores falhados; fica em 1 nos contínuos. */
+  gate: GainNode;
+  click: GainNode | null;
+  whine: OscillatorNode;
+  whineGain: GainNode;
+  windFilter: BiquadFilterNode;
+  windGain: GainNode;
+  sources: AudioScheduledSourceNode[];
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -32,17 +296,10 @@ export class SoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   // motor contínuo
-  private engineGain: GainNode | null = null;
-  private engineFilter: BiquadFilterNode | null = null;
-  private oscA: OscillatorNode | null = null;
-  private oscB: OscillatorNode | null = null;
-  private oscSub: OscillatorNode | null = null;
-  private whine: OscillatorNode | null = null;
-  private whineGain: GainNode | null = null;
-  private lfo: OscillatorNode | null = null;
-  private lfoDepth: GainNode | null = null;
-  private windFilter: BiquadFilterNode | null = null;
-  private windGain: GainNode | null = null;
+  private engine: EngineNodes | null = null;
+  private voiceId: EngineVoiceId = 'classic';
+  private nextBeat = 0;
+  private beat = 0;
 
   private muted: boolean;
   private readonly volume = 0.8;
@@ -99,56 +356,71 @@ export class SoundEngine {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.noiseBuffer = buffer;
 
-    this.buildEngine(ctx, master);
+    this.engine = this.buildEngine(ctx, master, ENGINE_VOICES[this.voiceId]);
     if (ctx.state === 'suspended') void ctx.resume();
   }
 
-  private buildEngine(ctx: AudioContext, out: AudioNode): void {
+  /** Troca o timbre do motor (uma nave = um timbre). Pode ser chamado antes de `init()`. */
+  setEngineVoice(id: EngineVoiceId): void {
+    if (id === this.voiceId) return;
+    this.voiceId = id;
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const old = this.engine;
+    if (old) {
+      // some rápido e para depois, para não estalar
+      const t = ctx.currentTime;
+      old.out.gain.cancelScheduledValues(t);
+      old.out.gain.setTargetAtTime(0, t, 0.03);
+      for (const src of old.sources) src.stop(t + 0.25);
+      window.setTimeout(() => old.out.disconnect(), 500);
+    }
+    this.engine = this.buildEngine(ctx, this.master, ENGINE_VOICES[id]);
+  }
+
+  private buildEngine(ctx: AudioContext, out: AudioNode, v: EngineVoice): EngineNodes {
     const engineGain = ctx.createGain();
     engineGain.gain.value = 0;
     engineGain.connect(out);
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 420;
-    filter.Q.value = 5;
+    filter.type = v.filter;
+    filter.frequency.value = v.cutoff[0];
+    filter.Q.value = v.q;
 
     // "pulsação" característica do motor: tremolo via LFO
     const throb = ctx.createGain();
-    throb.gain.value = 0.78;
+    throb.gain.value = 1 - v.lfoDepth;
     const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 11;
+    lfo.type = v.lfoWave;
+    lfo.frequency.value = v.lfoRate[0];
     const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 0.22;
+    lfoDepth.gain.value = v.lfoDepth;
     lfo.connect(lfoDepth).connect(throb.gain);
 
-    const mix = (osc: OscillatorNode, gain: number): void => {
+    const gate = ctx.createGain();
+    gate.gain.value = v.pulse ? v.pulse.floor : 1;
+
+    const voice = (type: OscType, freq: number, gain: number): OscillatorNode => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
       const g = ctx.createGain();
       g.gain.value = gain;
       osc.connect(g).connect(filter);
+      return osc;
     };
-    const oscA = ctx.createOscillator();
-    oscA.type = 'sawtooth';
-    oscA.frequency.value = 58;
-    const oscB = ctx.createOscillator();
-    oscB.type = 'sawtooth';
-    oscB.frequency.value = 58.6;
-    oscB.detune.value = 9;
-    const oscSub = ctx.createOscillator();
-    oscSub.type = 'square';
-    oscSub.frequency.value = 29;
-    mix(oscA, 0.34);
-    mix(oscB, 0.3);
-    mix(oscSub, 0.22);
-    filter.connect(throb).connect(engineGain);
+    const oscA = voice(v.waves[0], v.freq[0], v.mix[0]);
+    const oscB = voice(v.waves[1], v.freq[0] * v.ratioB, v.mix[1]);
+    const oscSub = voice(v.waves[2], v.freq[0] * v.ratioSub, v.mix[2]);
+    filter.connect(throb).connect(gate).connect(engineGain);
 
     // assobio de turbina
     const whine = ctx.createOscillator();
-    whine.type = 'triangle';
-    whine.frequency.value = 520;
+    whine.type = v.whineWave;
+    whine.frequency.value = v.whineFreq[0];
     const whineGain = ctx.createGain();
-    whineGain.gain.value = 0.012;
+    whineGain.gain.value = v.whineGain[0];
     whine.connect(whineGain).connect(engineGain);
 
     // vento (ruído filtrado)
@@ -160,22 +432,76 @@ export class SoundEngine {
     windFilter.frequency.value = 900;
     windFilter.Q.value = 0.8;
     const windGain = ctx.createGain();
-    windGain.gain.value = 0.04;
+    windGain.gain.value = 0.04 * v.wind;
     wind.connect(windFilter).connect(windGain).connect(engineGain);
 
-    for (const node of [oscA, oscB, oscSub, whine, lfo, wind]) node.start();
+    const sources: AudioScheduledSourceNode[] = [oscA, oscB, oscSub, whine, lfo, wind];
 
-    this.engineGain = engineGain;
-    this.engineFilter = filter;
-    this.oscA = oscA;
-    this.oscB = oscB;
-    this.oscSub = oscSub;
-    this.whine = whine;
-    this.whineGain = whineGain;
-    this.lfo = lfo;
-    this.lfoDepth = lfoDepth;
-    this.windFilter = windFilter;
-    this.windGain = windGain;
+    // estalo de cada batida (só nos motores falhados)
+    let click: GainNode | null = null;
+    if (v.pulse) {
+      const tick = ctx.createBufferSource();
+      tick.buffer = this.noiseBuffer;
+      tick.loop = true;
+      const tickFilter = ctx.createBiquadFilter();
+      tickFilter.type = 'bandpass';
+      tickFilter.frequency.value = 1700;
+      tickFilter.Q.value = 1.2;
+      click = ctx.createGain();
+      click.gain.value = 0.0001;
+      tick.connect(tickFilter).connect(click).connect(engineGain);
+      sources.push(tick);
+    }
+
+    for (const node of sources) node.start();
+    this.nextBeat = 0;
+    this.beat = 0;
+
+    return {
+      out: engineGain,
+      filter,
+      oscA,
+      oscB,
+      oscSub,
+      throb,
+      lfo,
+      lfoDepth,
+      gate,
+      click,
+      whine,
+      whineGain,
+      windFilter,
+      windGain,
+      sources,
+    };
+  }
+
+  /** Agenda as próximas batidas do motor falhado um pouco à frente do relógio de áudio. */
+  private schedulePulses(e: EngineNodes, p: EnginePulse, rate: number, overdrive: number, now: number): void {
+    if (this.nextBeat < now) this.nextBeat = now + 0.02;
+    const floor = Math.min(0.85, p.floor + overdrive * p.floorOverdrive);
+    const attack = 0.006;
+    while (this.nextBeat < now + 0.12) {
+      const at = this.nextBeat;
+      // leve irregularidade em cima do padrão: motor "tossindo", não metrônomo
+      const step = (p.pattern[this.beat % p.pattern.length] / rate) * (0.94 + Math.random() * 0.12);
+      this.beat++;
+      const decay = Math.max(0.02, step * p.decay - attack);
+      e.gate.gain.setValueAtTime(floor, at);
+      e.gate.gain.linearRampToValueAtTime(1, at + attack);
+      e.gate.gain.exponentialRampToValueAtTime(floor, at + attack + decay);
+      const drop = Math.min(0.07, step * 0.5);
+      for (const osc of [e.oscA, e.oscSub]) {
+        osc.detune.setValueAtTime(p.kick, at);
+        osc.detune.linearRampToValueAtTime(0, at + drop);
+      }
+      if (e.click) {
+        e.click.gain.setValueAtTime(0.0001, at);
+        e.click.gain.linearRampToValueAtTime(p.click, at + 0.003);
+        e.click.gain.exponentialRampToValueAtTime(0.0001, at + Math.min(0.04, step * 0.8));
+      }
+      this.nextBeat = at + step;
+    }
   }
 
   setMuted(muted: boolean): void {
@@ -205,21 +531,27 @@ export class SoundEngine {
    */
   setEngine(speed: number, overdrive: number, level: number): void {
     const ctx = this.ctx;
-    if (!ctx || !this.engineGain) return;
+    const e = this.engine;
+    if (!ctx || !e) return;
+    const v = ENGINE_VOICES[this.voiceId];
     const t = ctx.currentTime;
     const k = 0.07;
-    const freq = 50 + speed * 62 + overdrive * 48;
-    this.oscA!.frequency.setTargetAtTime(freq, t, k);
-    this.oscB!.frequency.setTargetAtTime(freq * 1.006, t, k);
-    this.oscSub!.frequency.setTargetAtTime(freq * 0.5, t, k);
-    this.engineFilter!.frequency.setTargetAtTime(360 + speed * 1500 + overdrive * 2600, t, k);
-    this.lfo!.frequency.setTargetAtTime(9 + speed * 13 + overdrive * 16, t, k);
-    this.lfoDepth!.gain.setTargetAtTime(0.24 - overdrive * 0.1, t, k);
-    this.whine!.frequency.setTargetAtTime(480 + speed * 900 + overdrive * 950, t, k);
-    this.whineGain!.gain.setTargetAtTime(0.01 + speed * 0.016 + overdrive * 0.03, t, k);
-    this.windFilter!.frequency.setTargetAtTime(700 + speed * 2200 + overdrive * 2500, t, k);
-    this.windGain!.gain.setTargetAtTime(0.03 + speed * 0.09 + overdrive * 0.12, t, k);
-    this.engineGain.gain.setTargetAtTime(level * (0.2 + speed * 0.14 + overdrive * 0.12), t, 0.1);
+    const at = (c: Curve): number => c[0] + speed * c[1] + overdrive * c[2];
+    const freq = at(v.freq);
+    e.oscA.frequency.setTargetAtTime(freq, t, k);
+    e.oscB.frequency.setTargetAtTime(freq * v.ratioB, t, k);
+    e.oscSub.frequency.setTargetAtTime(freq * v.ratioSub, t, k);
+    e.filter.frequency.setTargetAtTime(at(v.cutoff), t, k);
+    e.lfo.frequency.setTargetAtTime(at(v.lfoRate), t, k);
+    const depth = v.lfoDepth * (1 - overdrive * 0.4);
+    e.lfoDepth.gain.setTargetAtTime(depth, t, k);
+    e.throb.gain.setTargetAtTime(1 - depth, t, k);
+    e.whine.frequency.setTargetAtTime(at(v.whineFreq), t, k);
+    e.whineGain.gain.setTargetAtTime(at(v.whineGain), t, k);
+    e.windFilter.frequency.setTargetAtTime(700 + speed * 2200 + overdrive * 2500, t, k);
+    e.windGain.gain.setTargetAtTime((0.03 + speed * 0.09 + overdrive * 0.12) * v.wind, t, k);
+    e.out.gain.setTargetAtTime(level * v.gain * (0.2 + speed * 0.14 + overdrive * 0.12), t, 0.1);
+    if (v.pulse && level > 0) this.schedulePulses(e, v.pulse, at(v.pulse.rate), overdrive, t);
   }
 
   // -------------------------------------------------------------------------

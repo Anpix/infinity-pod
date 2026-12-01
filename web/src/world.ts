@@ -257,6 +257,8 @@ export class World {
   private readonly streakBase = new THREE.Color(0xffe2b8);
   /** Bioma já estabelecido em volta do jogador. */
   private biome: BiomeId = 'canyon';
+  /** Bioma em que a corrida começa (escolhido no menu). */
+  private startBiome: BiomeId = 'canyon';
   /** Bioma que está chegando (null fora de transição). */
   private nextBiome: BiomeId | null = null;
   /** Z da fronteira entre os dois biomas; anda junto com o cenário. */
@@ -545,11 +547,17 @@ export class World {
     this.refreshEnv();
   }
 
+  /** Define o bioma inicial das próximas corridas e já mostra ele (prévia no menu). */
+  setStartBiome(id: BiomeId): void {
+    this.startBiome = id;
+    this.resetBiome();
+  }
+
   private resetBiome(): void {
     this.biomeSlot = 0;
     this.biomeBag = [];
     this.notes.length = 0;
-    this.setBiomeNow('canyon', 0);
+    this.setBiomeNow(this.startBiome, 0);
   }
 
   /** Sorteia o próximo cenário sem repetir até passar por todos (o cânion volta a partir do 2º ciclo). */

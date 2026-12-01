@@ -190,6 +190,7 @@ export const CONFIG = {
     best: 'infinitypod.best',
     muted: 'infinitypod.muted',
     ship: 'infinitypod.ship',
+    biome: 'infinitypod.biome',
   },
 
   leaderboard: {

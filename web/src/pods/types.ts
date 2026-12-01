@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { hdr } from '../particles';
+import type { EngineVoiceId } from '../audio';
 
 /**
  * Contrato das variações de nave.
  *
- * Uma variação é SÓ visual: ela troca as malhas das turbinas e do cockpit e a paleta.
- * Física, hitbox (`CONFIG.hitbox`), velocidade, chamas, feixes, arco, escudo e partículas
+ * Uma variação é SÓ visual e sonora: ela troca as malhas das turbinas e do cockpit, a paleta
+ * e o timbre do motor. Física, hitbox (`CONFIG.hitbox`), velocidade, chamas, feixes, arco, escudo e partículas
  * continuam vindo do `Podracer`/`Game`, iguais para todas as naves.
  *
  * Para o encaixe ser perfeito, toda variação respeita o mesmo `POD_LAYOUT`
@@ -71,6 +72,8 @@ export interface PodVariant {
   /** Uma frase sobre o visual. */
   description: string;
   palette: PodPalette;
+  /** Timbre do motor (`ENGINE_VOICES` em `audio.ts`). */
+  voice: EngineVoiceId;
   /** `side` = -1 (esquerda) ou 1 (direita). */
   buildEngine(side: number, kit: PodKit): EngineParts;
   /** Cockpit em coordenadas locais; o chamador posiciona em (0, -0.12, cockpitZ). */

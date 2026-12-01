@@ -7,6 +7,7 @@ import { CONFIG, baseSpeedAt, clamp, damp, laneToX, toKmh } from './config';
 import { ParticleSystem, type Fx } from './particles';
 import { Podracer } from './podracer';
 import type { PodVariant } from './pods';
+import type { BiomeId } from './biomes';
 import { World, platformHeightAt, type Obstacle } from './world';
 import { GamepadInput } from './gamepad';
 import type { SoundEngine } from './audio';
@@ -51,6 +52,8 @@ export interface GameCallbacks {
   onMenuStart(): void;
   /** Controle pediu para trocar de nave no menu (-1/+1). */
   onMenuShip(dir: number): void;
+  /** Controle pediu para trocar o cenário inicial no menu (-1/+1). */
+  onMenuBiome(dir: number): void;
   /** Controle conectado/desconectado. */
   onGamepad(connected: boolean, name: string): void;
 }
@@ -264,6 +267,11 @@ export class Game {
   /** Troca a nave (só visual: física, hitbox e balanceamento não mudam). */
   setShip(variant: PodVariant): void {
     this.pod.setVariant(variant);
+  }
+
+  /** Cenário em que a corrida começa; no menu ele já aparece ao fundo como prévia. */
+  setStartBiome(id: BiomeId): void {
+    this.world.setStartBiome(id);
   }
 
   toMenu(): void {
@@ -544,6 +552,8 @@ export class Game {
       case 'MENU':
         if (a.confirm) this.cb.onMenuStart();
         else if (a.lane !== 0) this.cb.onMenuShip(a.lane);
+        else if (a.jump) this.cb.onMenuBiome(-1);
+        else if (a.dive) this.cb.onMenuBiome(1);
         break;
       case 'PLAYING':
         if (a.lane !== 0) this.moveLane(a.lane);
