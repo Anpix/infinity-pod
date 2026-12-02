@@ -43,6 +43,23 @@ Authorization: Bearer {{token}}
 
 ###
 
+GET {{baseUrl}}/api/profile
+Authorization: Bearer {{token}}
+
+###
+
+PUT {{baseUrl}}/api/profile
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ship": "trapaceiro",
+  "biome": "lava",
+  "lang": "pt"
+}
+
+###
+
 # @name run
 POST {{baseUrl}}/api/runs
 

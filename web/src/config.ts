@@ -242,6 +242,8 @@ export const CONFIG = {
     overPreview: 3,
     apiBase: import.meta.env.VITE_API_BASE ?? '/api',
     apiTimeoutMs: 4000,
+    /** Espera depois da última troca de nave/cenário antes de gravar o perfil na API (ms). */
+    profileSaveDelayMs: 400,
   },
 } as const;
 

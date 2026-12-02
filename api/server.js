@@ -66,6 +66,13 @@ db.exec(`
     expires_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_sessions_name ON sessions (name);
+  CREATE TABLE IF NOT EXISTS profiles (
+    name       TEXT PRIMARY KEY,
+    ship       TEXT,
+    biome      TEXT,
+    lang       TEXT,
+    updated_at INTEGER NOT NULL
+  );
 `);
 
 const { user_version: schemaVersion } = db.prepare('PRAGMA user_version').get();
@@ -114,6 +121,17 @@ const selectSession = db.prepare('SELECT name FROM sessions WHERE token_hash = ?
 const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
 const deletePilotSessions = db.prepare('DELETE FROM sessions WHERE name = ?');
 const deleteExpiredSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+const selectProfile = db.prepare('SELECT ship, biome, lang FROM profiles WHERE name = ?');
+const upsertProfile = db.prepare(`
+  INSERT INTO profiles (name, ship, biome, lang, updated_at)
+  VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT (name) DO UPDATE SET
+    ship       = COALESCE(excluded.ship, ship),
+    biome      = COALESCE(excluded.biome, biome),
+    lang       = COALESCE(excluded.lang, lang),
+    updated_at = excluded.updated_at
+`);
+const deleteProfile = db.prepare('DELETE FROM profiles WHERE name = ?');
 
 const toEntry = (row) => ({
   id: `pilot:${row.name}`,
@@ -130,6 +148,24 @@ const toRun = (row) => ({
   maxSpeed: Number(row.max_speed),
   createdAt: Number(row.created_at),
 });
+
+// Perfil do piloto: o que o jogo precisa para abrir como estava (nave, cenário inicial, idioma e recorde).
+// O recorde não é copiado: vem de `best_scores`, que já é a fonte da verdade.
+const toProfile = (name) => {
+  const row = selectProfile.get(name);
+  const best = selectOne.get(name);
+  return {
+    name,
+    ship: row?.ship ?? null,
+    biome: row?.biome ?? null,
+    lang: row?.lang ?? null,
+    bestScore: best ? Number(best.score) : 0,
+    bestSpeed: best ? Number(best.max_speed) : 0,
+  };
+};
+
+// ids de nave e de cenário são slugs curtos; a API não conhece a lista, o jogo ignora o que não existir
+const slug = (value) => (typeof value === 'string' && /^[a-z0-9_-]{1,24}$/.test(value) ? value : null);
 
 const cleanName = (raw) =>
   String(raw ?? '')
@@ -195,6 +231,7 @@ const removePilot = (name) => {
     deleteRuns.run(name);
     const { changes: accounts } = deletePilot.run(name);
     deletePilotSessions.run(name);
+    deleteProfile.run(name);
     db.exec('COMMIT');
     return changes + accounts;
   } catch (err) {
@@ -296,6 +333,32 @@ const handlers = {
     const token = bearer(req);
     if (token) deleteSession.run(hashToken(token));
     send(res, 204);
+  },
+
+  'GET /api/profile': (req, res) => {
+    const name = sessionPilot(req);
+    if (!name) return send(res, 401, { error: 'unauthorized' });
+    send(res, 200, toProfile(name));
+  },
+
+  'PUT /api/profile': async (req, res) => {
+    if (rateLimited(`profile:${clientIp(req)}`)) return send(res, 429, { error: 'too many requests' });
+    const name = sessionPilot(req);
+    if (!name) return send(res, 401, { error: 'unauthorized' });
+    const body = await readJson(req);
+    const ship = body?.ship === undefined ? null : slug(body.ship);
+    const biome = body?.biome === undefined ? null : slug(body.biome);
+    const lang = body?.lang === undefined ? null : slug(body.lang);
+    if (
+      (body?.ship !== undefined && ship === null) ||
+      (body?.biome !== undefined && biome === null) ||
+      (body?.lang !== undefined && lang === null)
+    ) {
+      return send(res, 400, { error: 'ship, biome and lang must be short lowercase ids' });
+    }
+    if (ship === null && biome === null && lang === null) return send(res, 400, { error: 'nothing to save' });
+    upsertProfile.run(name, ship, biome, lang, Date.now());
+    send(res, 200, toProfile(name));
   },
 
   'POST /api/runs': (req, res) => {

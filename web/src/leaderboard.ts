@@ -37,6 +37,14 @@ export interface LoginResult {
   created: boolean;
 }
 
+/** Perfil do piloto guardado na API: o que o jogo precisa para abrir como estava em qualquer aparelho. */
+export interface Profile {
+  ship: string | null;
+  biome: string | null;
+  lang: string | null;
+  bestScore: number;
+}
+
 export interface AuthBackend {
   login(name: string, password: string): Promise<LoginResult>;
   whoami(token: string): Promise<string | null>;
@@ -172,6 +180,29 @@ class RemoteBackend implements LeaderboardBackend, AuthBackend {
     await this.request('/auth/logout', { method: 'POST', headers: bearer(token) });
   }
 
+  /** Perfil do piloto da sessão; `null` se a sessão não vale mais. */
+  async getProfile(token: string): Promise<Profile | null> {
+    let data: unknown;
+    try {
+      data = await this.request('/profile', { headers: bearer(token) });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return null;
+      throw err;
+    }
+    const p = (data ?? {}) as Record<string, unknown>;
+    return {
+      ship: typeof p.ship === 'string' ? p.ship : null,
+      biome: typeof p.biome === 'string' ? p.biome : null,
+      lang: p.lang === 'pt' || p.lang === 'en' ? p.lang : null,
+      bestScore: typeof p.bestScore === 'number' && Number.isFinite(p.bestScore) ? p.bestScore : 0,
+    };
+  }
+
+  /** `keepalive` deixa o envio terminar mesmo se a página estiver fechando. */
+  async saveProfile(token: string, patch: { ship?: string; biome?: string; lang?: string }): Promise<void> {
+    await this.request('/profile', { method: 'PUT', headers: bearer(token), body: JSON.stringify(patch), keepalive: true });
+  }
+
   async top(limit: number): Promise<ScoreEntry[]> {
     let data: unknown;
     try {
@@ -219,6 +250,33 @@ const backend: LeaderboardBackend = remote;
 const auth: AuthBackend = remote;
 
 let currentRun: Promise<string | null> = Promise.resolve(null);
+
+// --- perfil: nave, cenário e idioma do piloto autenticado vão para a API (com um pequeno atraso para juntar trocas) ---
+let profileTimer = 0;
+let profileDirty = false;
+
+function flushProfile(): void {
+  window.clearTimeout(profileTimer);
+  if (!profileDirty) return;
+  profileDirty = false;
+  const session = leaderboard.getSession();
+  const ship = safeGet(CONFIG.storage.ship);
+  const biome = safeGet(CONFIG.storage.biome);
+  const lang = safeGet(CONFIG.storage.lang);
+  if (!session || (!ship && !biome && !lang)) return;
+  remote
+    .saveProfile(session.token, { ...(ship ? { ship } : {}), ...(biome ? { biome } : {}), ...(lang ? { lang } : {}) })
+    .catch((err) => console.warn('[leaderboard] perfil não foi salvo:', err));
+}
+
+function scheduleProfileSave(): void {
+  profileDirty = true;
+  window.clearTimeout(profileTimer);
+  profileTimer = window.setTimeout(flushProfile, CONFIG.leaderboard.profileSaveDelayMs);
+}
+
+// fechou ou recarregou antes do atraso: grava o que estiver pendente
+window.addEventListener('pagehide', flushProfile);
 
 export const leaderboard = {
   top: (limit: number = CONFIG.leaderboard.top): Promise<ScoreEntry[]> => backend.top(limit),
@@ -287,6 +345,38 @@ export const leaderboard = {
     }
   },
 
+  /**
+   * Busca o perfil do piloto autenticado e traz para este aparelho a nave, o cenário, o idioma e o recorde salvos.
+   * Devolve `null` sem sessão ou sem API. Perfil ainda vazio (piloto novo) recebe as escolhas deste aparelho.
+   */
+  async loadProfile(): Promise<Profile | null> {
+    const session = this.getSession();
+    if (!session) return null;
+    let profile: Profile | null;
+    try {
+      profile = await remote.getProfile(session.token);
+    } catch (err) {
+      console.warn('[leaderboard] perfil indisponível:', err);
+      return null;
+    }
+    if (!profile) return null;
+    if (profile.ship) safeSet(CONFIG.storage.ship, profile.ship);
+    if (profile.biome) safeSet(CONFIG.storage.biome, profile.biome);
+    if (profile.lang) safeSet(CONFIG.storage.lang, profile.lang);
+    if (profile.bestScore > 0) this.commitBest(profile.bestScore);
+    if (!profile.ship || !profile.biome || !profile.lang) scheduleProfileSave();
+    return profile;
+  },
+
+  /** O idioma mudou (já está salvo no navegador): manda junto na próxima gravação do perfil. */
+  markProfileDirty(): void {
+    scheduleProfileSave();
+  },
+  /** Idioma salvo neste navegador (pelo jogador ou vindo do perfil). */
+  getLang(): string | null {
+    return safeGet(CONFIG.storage.lang);
+  },
+
   /** Melhor pontuação pessoal deste navegador. */
   getBest(): number {
     const n = Number(safeGet(CONFIG.storage.best));
@@ -322,6 +412,7 @@ export const leaderboard = {
   },
   setShip(id: string): void {
     safeSet(CONFIG.storage.ship, id);
+    scheduleProfileSave();
   },
 
   /** Id do cenário inicial escolhido no menu. */
@@ -330,6 +421,7 @@ export const leaderboard = {
   },
   setBiome(id: string): void {
     safeSet(CONFIG.storage.biome, id);
+    scheduleProfileSave();
   },
 
   /** Volume (0..100) do motor da nave ou da música; 100 se nunca foi ajustado. */

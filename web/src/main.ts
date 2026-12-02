@@ -421,6 +421,7 @@ function onStateChange(state: GameState, previous: GameState): void {
   }
   if (state === 'MENU') {
     void refreshMenuBoard();
+    if (profilePending) applyProfile();
   }
   if (state === 'PAUSED') btnResume.focus({ preventScroll: true });
   if (state !== 'GAMEOVER') hideAuthForm();
@@ -432,6 +433,16 @@ function onStateChange(state: GameState, previous: GameState): void {
 
 let pendingScore: NewScore | null = null;
 let authBusy = false;
+
+// Perfil do piloto (nave e cenário salvos na API): `boot()` define como aplicar na tela.
+let applyProfile: () => void = () => undefined;
+/** Perfil chegou fora do menu (login no fim de corrida): aplica quando voltar para o menu. */
+let profilePending = false;
+
+/** Com sessão, traz da API a nave, o cenário e o recorde do piloto e mostra no menu. */
+async function syncProfile(): Promise<void> {
+  if (await leaderboard.loadProfile()) applyProfile();
+}
 
 function syncSessionUi(): void {
   const session = leaderboard.getSession();
@@ -496,6 +507,7 @@ async function tryLogin(name: string, password: string, errorEl: HTMLElement, bu
   try {
     const { session, created } = await leaderboard.login(name, password);
     syncSessionUi();
+    void syncProfile();
     showToast(t(created ? 'Piloto {name} registrado' : 'Bem-vindo de volta, {name}', { name: session.name }));
     return session;
   } catch (err) {
@@ -666,6 +678,31 @@ function boot(): void {
   biomePrev.addEventListener('click', () => cycleBiome(-1));
   biomeNext.addEventListener('click', () => cycleBiome(1));
 
+  // perfil do piloto: a nave e o cenário salvos na API valem sobre os deste aparelho
+  applyProfile = (): void => {
+    if (game.currentState !== 'MENU') {
+      profilePending = true;
+      return;
+    }
+    profilePending = false;
+    // idioma do perfil diferente do que está na tela: recarrega já nele (só no menu, para não cortar uma corrida)
+    const saved = leaderboard.getLang();
+    if ((saved === 'pt' || saved === 'en') && saved !== lang) {
+      location.reload();
+      return;
+    }
+    const ship = POD_VARIANTS.findIndex((v) => v.id === leaderboard.getShip());
+    const biome = BIOME_IDS.findIndex((id) => id === leaderboard.getBiome());
+    if (ship >= 0 && ship !== shipIndex) {
+      shipIndex = ship;
+      showShip();
+    }
+    if (biome >= 0 && biome !== biomeIndex) {
+      biomeIndex = biome;
+      showBiome();
+    }
+  };
+
   // --- controles remapeáveis (aba Configurações) ---
   type Device = 'key' | 'pad';
   interface BindCell {
@@ -822,6 +859,8 @@ function boot(): void {
       } catch {
         /* sem sessionStorage: só volta para a primeira aba */
       }
+      // setLang salva e recarrega; a gravação pendente do perfil sai no fechamento da página, já com o idioma novo
+      leaderboard.markProfileDirty();
       setLang(button.dataset.lang as Lang);
     });
   }
@@ -881,7 +920,10 @@ function boot(): void {
 
   pilotInput.value = leaderboard.getPilot();
   syncSessionUi();
-  void leaderboard.verifySession().then(syncSessionUi);
+  void leaderboard.verifySession().then(() => {
+    syncSessionUi();
+    void syncProfile();
+  });
   syncMuteButton();
   void refreshMenuBoard();
 
