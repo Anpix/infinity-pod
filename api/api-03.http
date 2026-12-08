@@ -1,0 +1,37 @@
+@baseUrl = https://dupla03.184-194-31-153.sslip.io
+
+# @name start
+POST {{baseUrl}}/api/start
+Content-Type: application/json
+
+{
+  "character": "rafael-tavares"
+}
+
+@token = {{start.response.body.token}}
+@seed = {{start.response.body.seed}}
+
+# @name finish
+POST {{baseUrl}}/api/finish
+Content-Type: application/json
+
+{
+  "token": "{{token}}",
+  "levels": [
+    []
+  ]
+}
+
+# @name nickname
+POST {{baseUrl}}/api/nickname
+Content-Type: application/json
+
+{
+  "token": "{{token}}",
+  "nickname": "Anpix"
+}
+
+### Get scores after posting a new score
+
+GET {{baseUrl}}/api/ranking
+Content-Type: application/json

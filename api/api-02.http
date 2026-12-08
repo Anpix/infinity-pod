@@ -1,0 +1,70 @@
+//@baseUrl = http://127.0.0.1:8080
+@baseUrl = https://dupla02.184-194-31-153.sslip.io/
+@adminToken = {{$dotenv ADMIN_TOKEN}}
+@pilot = TESTE
+@password = segredo
+@token = {{login.response.body.token}}
+@runId = {{run.response.body.runId}}
+
+###
+
+GET {{baseUrl}}/health
+
+###
+
+GET {{baseUrl}}/api/scores
+
+###
+
+GET {{baseUrl}}/api/scores?limit=50
+
+###
+
+GET {{baseUrl}}/api/scores/player?name={{pilot}}
+
+###
+
+GET {{baseUrl}}/api/scores/runs?name={{pilot}}
+
+###
+
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "name": "{{pilot}}",
+  "password": "{{password}}"
+}
+
+###
+
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{token}}
+
+###
+
+# @name run
+POST {{baseUrl}}/api/runs
+
+###
+
+POST {{baseUrl}}/api/scores
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "runId": "{{runId}}",
+  "score": 12345,
+  "maxSpeed": 420
+}
+
+###
+
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{token}}
+
+###
+
+DELETE {{baseUrl}}/api/scores/player?name={{pilot}}
+Authorization: Bearer {{adminToken}}
