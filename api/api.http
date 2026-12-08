@@ -1,31 +1,30 @@
-@baseUrl = http://127.0.0.1:8080
+//@baseUrl = http://127.0.0.1:8080/
+@baseUrl = https://dupla02.184-194-31-153.sslip.io/
 @adminToken = {{$dotenv ADMIN_TOKEN}}
 @pilot = TESTE
 @password = segredo
-@token = {{login.response.body.token}}
-@runId = {{run.response.body.runId}}
 
-###
+### Health Check
 
 GET {{baseUrl}}/health
 
-###
+### Get All Scores
 
 GET {{baseUrl}}/api/scores
 
-###
+### Get Scores with Limit
 
 GET {{baseUrl}}/api/scores?limit=50
 
-###
+### Get Scores by Player
 
 GET {{baseUrl}}/api/scores/player?name={{pilot}}
 
-###
+### Get Runs by Player
 
 GET {{baseUrl}}/api/scores/runs?name={{pilot}}
 
-###
+### Login
 
 # @name login
 POST {{baseUrl}}/api/auth/login
@@ -36,7 +35,10 @@ Content-Type: application/json
   "password": "{{password}}"
 }
 
-###
+@runId = {{run.response.body.runId}}
+
+
+### Get Authenticated User
 
 GET {{baseUrl}}/api/auth/me
 Authorization: Bearer {{token}}
