@@ -1,0 +1,18 @@
+@baseUrl = https://dupla01.184-194-31-153.sslip.io
+@id = 6b2ba6a2-6cfe-472a-97be-f3d4de3254ef
+
+# @name ranking
+POST {{baseUrl}}/api/ranking
+Content-Type: application/json
+
+{
+  "damage": 5,
+  "id": "{{id}}",
+  "nickname": "Anpix",
+  "points": 18
+}
+
+### Get scores after posting a new score
+
+GET {{baseUrl}}/api/ranking
+Content-Type: application/json

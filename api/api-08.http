@@ -1,0 +1,30 @@
+@baseUrl = https://dupla08.184-194-31-153.sslip.io
+@nickname = Anpix
+
+# @name start
+POST {{baseUrl}}/api/session
+Content-Type: application/json
+
+{
+  "nickname": "{{nickname}}"
+}
+
+@token = {{start.response.body.$.token}}
+
+### Start a new session
+
+POST {{baseUrl}}/api/scores
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "final": true,
+  "score": 9723,
+  "token": "{{token}}"
+}
+
+### Get scores after posting a new score
+
+GET {{baseUrl}}/api/scores
+Authorization: Bearer {{token}}
+Content-Type: application/json

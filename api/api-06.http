@@ -1,0 +1,23 @@
+@baseUrl = https://dupla06.184-194-31-153.sslip.io
+
+# @name start
+POST {{baseUrl}}/start
+Content-Type: application/json
+
+{
+  "playerName": "Anpix"
+}
+
+###
+
+@runId = {{start.response.body.$.runId}}
+
+POST {{baseUrl}}/finish
+Content-Type: application/json
+
+{
+    "runId": "{{runId}}",
+    "secondsSurvived": 120.12,
+    "kills": 699,
+    "level": 15
+}
